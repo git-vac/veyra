@@ -1,0 +1,29 @@
+name: Reproducible evaluation
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  scripted:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: docker compose up -d --wait
+      - run: npm test
+      - run: npm run evaluate
+      - run: npm run replay -- artifacts/scripted/result.json
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: veyra-scripted-evidence
+          path: artifacts/
+      - run: docker compose down -v
+        if: always()

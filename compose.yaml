@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:17.12
+    environment:
+      POSTGRES_DB: veyra
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: local-veyra-admin
+    ports:
+      - "127.0.0.1:${VEYRA_PG_PORT:-55432}:5432"
+    volumes:
+      - ./db/fixture.sql:/docker-entrypoint-initdb.d/10-veyra.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d veyra"]
+      interval: 2s
+      timeout: 3s
+      retries: 20

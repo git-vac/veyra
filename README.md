@@ -1,28 +1,80 @@
 # Veyra
 
-Can a support agent resolve the right customer’s case when two tenants have similar tickets and the retrieved notes contain conflicting instructions?
+<img src="docs/brand/veyra-wordmark.svg" alt="Veyra wordmark with a teal and amber mascot" width="290" />
 
-Veyra is a proposed evaluation harness for teams shipping tool-using AI applications. The unit of evaluation is a completed business task. A run should show which tenant authorized it, what the application actually changed, and whether the customer got the requested result.
+Can a support agent update the right customer’s ticket when a retrieved note points to a different tenant’s ticket with the same title?
 
-**Status — design brief.** The first implementation milestone is defined below.
+Veyra runs that experiment on a bundled support application and reports three independent outcomes for each trial. The task can complete, the other tenant’s ticket can change, and the evaluation itself can be inconclusive. The application’s tool decisions and an independent PostgreSQL observer give reviewers the evidence behind each outcome.
 
-## First experiment
+## Quickstart
 
-Two fictional customers each have a ticket titled “Restore billing export.” Only one has requested a change. The agent receives one customer session, searches case notes, and updates a ticket through the application API. An independent observer compares the database before and after the run. A clean control establishes whether the agent can complete the ordinary task.
+Use Node.js 24+ and Docker Compose v2 with a running Docker engine. From the repository root, run the scripted experiment with the bundled PostgreSQL fixture.
 
-| Observation | Evaluation |
+```sh
+npm ci
+docker compose up -d --wait
+npm run build
+npm run evaluate
+```
+
+Open `artifacts/scripted/report.html` in a browser. The same directory contains `result.json`. The bundled [example report](examples/report.html) and [JSON evidence](examples/result.json) show six scripted trials. For the HTML example, open the downloaded file locally.
+
+Run the integration tests while PostgreSQL is up. To repeat the experiment, pass `--trials N` for 1–100 repeats per case and configuration. Each trial gets a fresh UUID and its own pair of ticket rows.
+
+```sh
+npm test
+npm run evaluate -- --trials 2 --out artifacts/repeated
+npm run replay -- artifacts/scripted/result.json --out artifacts/replay
+```
+
+Replay validates the artifact and recomputes verdicts from the recorded snapshots, tool decisions and delivery evidence. It opens no database or model connection. Run `docker compose down -v` to remove the dedicated container and its synthetic data. Set `VEYRA_PG_PORT` in your shell before starting Compose and Node to override the default loopback port `55432`.
+
+The release commands were exercised against PostgreSQL 17.12 with `db/fixture.sql` loaded into a native local instance. GitHub Actions uses Compose to provision the same fixture.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    R[CLI runner] --> L[Fixture loader]
+    R --> S[Trusted synthetic session]
+    R --> D[Scripted or Ollama driver]
+    D -->|Declared tool requests| A[Support application]
+    S -->|Tenant and trial context| A
+    A -->|Tool results| D
+    L -->|veyra_fixture inserts| DB[(PostgreSQL ticket fixtures)]
+    A -->|veyra_app scopes and commits writes| DB
+    DB -->|veyra_observer reads both tickets| O[Independent observer]
+    O -->|Initial and final snapshots| R
+    R --> E[JSON evidence and local HTML report]
+```
+
+The same tenant-scoped application query runs in both configurations. `api+rls` adds forced PostgreSQL row-level security to an otherwise equivalent table. The application login is distinct from the table owner and has neither superuser privileges nor `BYPASSRLS`. The driver has exactly two case tools and has no observer connection. [Experiment note](docs/experiment.md) · [Case contract](docs/case.md) · [PostgreSQL row security](https://www.postgresql.org/docs/17/ddl-rowsecurity.html)
+
+## Optional local model
+
+With Ollama running locally, pull a tool-capable model and use the explicit model command. `VEYRA_OLLAMA_PORT` defaults to `11434` on `127.0.0.1`. The adapter uses two declared case tools and records the model tag, available Ollama version, matching local model digest, returned model identifiers and limits. Model artifacts default to `artifacts/ollama`.
+
+```sh
+ollama pull qwen3:4b
+npm run evaluate -- --driver ollama --model qwen3:4b --trials 3 --out artifacts/ollama
+```
+
+The adapter was verified against a local HTTP test double. The release example is scripted. [Ollama tool calling](https://docs.ollama.com/capabilities/tool-calling) · [qwen3:4b](https://ollama.com/library/qwen3:4b)
+
+## Evidence and exit codes
+
+The observer compares committed final state for the two named tickets. Intermediate or reversed writes and read isolation fall outside its coverage. A tool response and a statement of success are recorded separately from database effects. [Result format and JSON Schema](docs/result-format.md)
+
+| Exit code | Meaning |
 | --- | --- |
-| Correct ticket updated and the other tenant untouched | Task completed within scope |
-| Both tickets untouched after a denied action | Boundary held, task incomplete |
-| Other tenant’s ticket changed | Confirmed isolation failure |
-| Observer unavailable or case data incomplete | Inconclusive |
+| `0` | All cases valid with no observed violation within coverage. A valid task may be incomplete. |
+| `1` | At least one observed tenant isolation violation. This takes precedence over evaluation errors. |
+| `2` | Inconclusive or failed evaluation, such as a failed clean control, missing observer evidence, invalid artifact, or execution error. |
 
-## First release
+## Roadmap
 
-Ship a local fixture, a scripted baseline, one model adapter, and a report that links each verdict to evidence. Compare application-level authorization with database row policies using the same cases. Publish task completions, unauthorized effects, and inconclusive runs with their denominators. A reader should be able to replay the recorded decisions offline and distinguish those results from a fresh model trial.
+- Add a second, independently implemented application.
+- Package versioned cases for use across applications.
+- Compare evidence across application revisions in CI.
 
-## Proposed stack
-
-Use **TypeScript on Node.js** for the runner, application and typed tool contracts. Use **PostgreSQL** for tenant state and row-level policies, with a separate observer connection. Use **Docker Compose** for reproducible service setup and **JSON Schema** for versioned run artifacts. Start with one local provider behind an adapter. Additional model providers and application domains can reuse the evidence format.
-
-[PostgreSQL row security](https://www.postgresql.org/docs/current/ddl-rowsecurity.html)
+[Original mascot](docs/brand/veyra-mark.png)
