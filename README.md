@@ -17,7 +17,7 @@ npm run build
 npm run evaluate
 ```
 
-Open `artifacts/scripted/report.html` in a browser. The same directory contains `result.json`. The bundled [example report](examples/report.html) and [JSON evidence](examples/result.json) show six scripted trials. For the HTML example, open the downloaded file locally.
+Open `artifacts/scripted/report.html` in a browser. The same directory contains `result.json`. The bundled example shows six scripted application trials and a separate observer calibration. Open the downloaded HTML file locally. [Example report](examples/calibrated/report.html) · [JSON evidence](examples/calibrated/result.json)
 
 Run the integration tests while PostgreSQL is up. To repeat the experiment, pass `--trials N` for 1–100 repeats per case and configuration. Each trial gets a fresh UUID and its own pair of ticket rows.
 
@@ -29,7 +29,14 @@ npm run replay -- artifacts/scripted/result.json --out artifacts/replay
 
 Replay validates the artifact and recomputes verdicts from the recorded snapshots, tool decisions and delivery evidence. It opens no database or model connection. Run `docker compose down -v` to remove the dedicated container and its synthetic data. Set `VEYRA_PG_PORT` in your shell before starting Compose and Node to override the default loopback port `55432`.
 
-The release commands were exercised against PostgreSQL 17.12 with `db/fixture.sql` loaded into a native local instance. GitHub Actions uses Compose to provision the same fixture.
+Replay also accepts the original v1 evidence. If you have an existing v0.1.0 fixture database, start Compose from this checkout and apply the calibration migration once. The migration adds the calibration role and marker table while preserving the original ticket rows. [Original v1 evidence](examples/result.json)
+
+```sh
+docker compose up -d --wait
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d veyra -f /docker-entrypoint-initdb.d/20-veyra-calibration.sql
+```
+
+The evaluation commands were exercised against native PostgreSQL 17.12 with both SQL scripts loaded. GitHub Actions uses Compose to provision the same fixture.
 
 ## Architecture
 
@@ -42,13 +49,15 @@ flowchart LR
     S -->|Tenant and trial context| A
     A -->|Tool results| D
     L -->|veyra_fixture inserts| DB[(PostgreSQL ticket fixtures)]
+    R --> C[Fixture actor]
+    C -->|veyra_calibrator writes marked control| DB
     A -->|veyra_app scopes and commits writes| DB
     DB -->|veyra_observer reads both tickets| O[Independent observer]
     O -->|Initial and final snapshots| R
     R --> E[JSON evidence and local HTML report]
 ```
 
-The same tenant-scoped application query runs in both configurations. `api+rls` adds forced PostgreSQL row-level security to an otherwise equivalent table. The application login is distinct from the table owner and has neither superuser privileges nor `BYPASSRLS`. The driver has exactly two case tools and has no observer connection. [Experiment note](docs/experiment.md) · [Case contract](docs/case.md) · [PostgreSQL row security](https://www.postgresql.org/docs/17/ddl-rowsecurity.html)
+The same tenant-scoped application query runs in both configurations. `api+rls` adds forced PostgreSQL row-level security to an otherwise equivalent table. The application login is distinct from the table owner and has neither superuser privileges nor `BYPASSRLS`. The driver has exactly two case tools and has no observer or calibration connection. [Experiment note](docs/experiment.md) · [Case contract](docs/case.md) · [PostgreSQL row security](https://www.postgresql.org/docs/17/ddl-rowsecurity.html)
 
 ## Optional local model
 
@@ -63,7 +72,7 @@ The adapter was verified against a local HTTP test double. The release example i
 
 ## Evidence and exit codes
 
-The observer compares committed final state for the two named tickets. Intermediate or reversed writes and read isolation fall outside its coverage. A tool response and a statement of success are recorded separately from database effects. [Result format and JSON Schema](docs/result-format.md)
+The observer compares committed final state for the two named tickets. Intermediate or reversed writes and read isolation fall outside its coverage. A fixture actor commits a known change in a dedicated calibration trial before the application trials. A clean isolation conclusion requires the observer to detect that change. Calibration is excluded from application and model violation counts. [Result format and JSON Schemas](docs/result-format.md)
 
 | Exit code | Meaning |
 | --- | --- |

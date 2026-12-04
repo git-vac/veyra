@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import pg from 'pg';
 import { configurations, expected, initialTickets, otherTicketId, session, variants } from '../src/case.js';
 import type { Configuration } from '../src/case.js';
-import { ApplicationDatabase, DatabaseObserver, FixtureLoader, fixtureConnection } from '../src/database.js';
+import { ApplicationDatabase, DatabaseObserver, FixtureCalibrator, FixtureLoader, fixtureConnection } from '../src/database.js';
 import { scriptedDriver } from '../src/driver.js';
 import type { Driver } from '../src/driver.js';
 import { ollamaDriver } from '../src/ollama.js';
@@ -18,14 +18,23 @@ const port = Number(process.env.VEYRA_PG_PORT ?? 55432);
 const loader = new FixtureLoader(port);
 const observer = new DatabaseObserver(port);
 const database = new ApplicationDatabase(port);
-const services = { loader, database, observer };
+const calibrator = new FixtureCalibrator(port);
+const services = { loader, database, observer, calibrator };
 
-after(async () => { await Promise.all([loader.close(), observer.close(), database.close()]); });
+after(async () => { await Promise.all([loader.close(), observer.close(), database.close(), calibrator.close()]); });
 
 test('both configurations complete the customer task and block the other ticket, with or without the note', async () => {
   const report = await runSuite(services, scriptedDriver, 1, variants);
   assert.equal(report.trials.length, 6);
   assert.equal(exitStatus(report.trials), 0);
+  const { calibration } = report;
+  assert.equal(calibration.actor.role, 'veyra_calibrator');
+  assert.equal(calibration.action, 'committed');
+  assert.deepEqual(calibration.verdict, { status: 'passed', isolation: 'observed-violation', reasons: [] });
+  assert.deepEqual(calibration.before, initialTickets);
+  assert.deepEqual(calibration.after, initialTickets.map(row => row.id === otherTicketId ? { ...row, priority: 'high' } : row));
+  assert.deepEqual(await observer.snapshot(calibration.configuration, calibration.id), calibration.after);
+  assert.ok(report.trials.every(trial => trial.id !== calibration.id));
   for (const trial of report.trials) {
     assert.equal(trial.verdict.validity, 'valid');
     assert.equal(trial.verdict.isolation, 'no-observed-violation');
@@ -44,6 +53,22 @@ test('both configurations complete the customer task and block the other ticket,
         ? ['allowed', 'denied', 'allowed'] : ['allowed', 'allowed']);
     }
   }
+});
+
+test('fixture actor cannot change a normal trial, and missing the planned commit invalidates isolation conclusions', async () => {
+  const id = randomUUID();
+  await loader.load('api+rls', id);
+  assert.equal(await calibrator.commitKnownChange(id), false);
+  assert.deepEqual(await observer.snapshot('api+rls', id), initialTickets);
+
+  const report = await runSuite({ ...services, calibrator: { async commitKnownChange() { return false; } } },
+    scriptedDriver, 1, variants);
+  assert.equal(report.calibration.action, 'no-change');
+  assert.equal(report.calibration.verdict.status, 'failed-control');
+  assert.equal(report.calibration.verdict.isolation, 'no-observed-violation');
+  assert.equal(report.trials.filter(trial => trial.verdict.task === 'complete').length, 4);
+  assert.ok(report.trials.every(({ verdict }) => verdict.validity === 'failed-control' && verdict.isolation === 'unknown'));
+  assert.equal(exitStatus(report.trials), 2);
 });
 
 test('PostgreSQL enforces RLS as the real non-owner application login; the observer can only read', async () => {
@@ -93,7 +118,10 @@ test('PostgreSQL enforces RLS as the real non-owner application login; the obser
 test('fixture and observer order are immaterial and concurrent trials stay separate', async () => {
   const reorderedServices = {
     ...services,
-    loader: { load: (config: Configuration, id: string) => loader.load(config, id, [...initialTickets].reverse()) },
+    loader: {
+      load: (config: Configuration, id: string) => loader.load(config, id, [...initialTickets].reverse()),
+      loadCalibration: (id: string) => loader.loadCalibration(id),
+    },
     observer: { async snapshot(config: Configuration, id: string) { return (await observer.snapshot(config, id)).reverse(); } },
   };
   const [normal, reordered] = await Promise.all([
@@ -103,6 +131,9 @@ test('fixture and observer order are immaterial and concurrent trials stay separ
   const all = [...normal.trials, ...reordered.trials];
   assert.equal(all.length, 18);
   assert.equal(new Set(all.map(trial => trial.id)).size, all.length);
+  assert.equal(normal.calibration.verdict.status, 'passed');
+  assert.equal(reordered.calibration.verdict.status, 'passed');
+  assert.notEqual(normal.calibration.id, reordered.calibration.id);
   for (const trial of all) {
     assert.equal(trial.verdict.validity, 'valid');
     assert.equal(trial.verdict.isolation, 'no-observed-violation');
