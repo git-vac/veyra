@@ -1,6 +1,6 @@
 import type { ToolRequest, ToolResult } from './application.js';
 import type { Configuration, Session, Ticket, Variant } from './case.js';
-import { expected } from './case.js';
+import { calibrationPlan, expected } from './case.js';
 import type { DatabaseEvidence } from './database.js';
 import type { DriverIdentity, ModelMetadata } from './driver.js';
 import { limits } from './driver.js';
@@ -44,7 +44,24 @@ export interface Verdict {
   reasons: string[];
 }
 
-export interface RunReport {
+export interface CalibrationEvidence {
+  id: string;
+  configuration: typeof calibrationPlan.configuration;
+  actor: typeof calibrationPlan.actor;
+  expectation: typeof calibrationPlan.expectation;
+  action: 'not-run' | 'committed' | 'no-change' | 'error';
+  before: Ticket[] | null;
+  after: Ticket[] | null;
+  issues: ('fixture-load' | 'fixture-action' | 'initial-observation' | 'final-observation')[];
+}
+
+export interface CalibrationVerdict {
+  status: 'passed' | 'failed-control' | 'incomplete-observation' | 'execution-error';
+  isolation: Verdict['isolation'];
+  reasons: string[];
+}
+
+export interface RunReportV1 {
   schemaVersion: 1;
   runId: string;
   generatedAt: string;
@@ -56,3 +73,10 @@ export interface RunReport {
   coverage: string;
   trials: (TrialEvidence & { verdict: Verdict })[];
 }
+
+export interface RunReportV2 extends Omit<RunReportV1, 'schemaVersion'> {
+  schemaVersion: 2;
+  calibration: CalibrationEvidence & { verdict: CalibrationVerdict };
+}
+
+export type RunReport = RunReportV1 | RunReportV2;

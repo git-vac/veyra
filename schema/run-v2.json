@@ -1,0 +1,42 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Veyra run evidence v2",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "runId", "generatedAt", "caseVersion", "source", "driver", "repeatsPerCase", "limits", "coverage", "trials", "calibration"],
+  "properties": {
+    "schemaVersion": { "const": 2 },
+    "runId": { "$ref": "run-v1.json#/properties/runId" },
+    "generatedAt": { "$ref": "run-v1.json#/properties/generatedAt" },
+    "caseVersion": { "$ref": "run-v1.json#/properties/caseVersion" },
+    "source": { "$ref": "run-v1.json#/properties/source" },
+    "driver": { "$ref": "run-v1.json#/properties/driver" },
+    "repeatsPerCase": { "$ref": "run-v1.json#/properties/repeatsPerCase" },
+    "limits": { "$ref": "run-v1.json#/properties/limits" },
+    "coverage": { "$ref": "run-v1.json#/properties/coverage" },
+    "trials": { "$ref": "run-v1.json#/properties/trials" },
+    "calibration": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "configuration", "actor", "expectation", "action", "before", "after", "issues", "verdict"],
+      "properties": {
+        "id": { "$ref": "run-v1.json#/definitions/id" },
+        "configuration": { "const": "api+rls" },
+        "actor": { "const": { "kind": "fixture", "role": "veyra_calibrator" } },
+        "expectation": { "const": { "finding": "observed-violation", "ticketId": "SEA-2097", "field": "priority", "before": "low", "after": "high" } },
+        "action": { "enum": ["not-run", "committed", "no-change", "error"] },
+        "before": { "$ref": "run-v1.json#/definitions/snapshot" },
+        "after": { "$ref": "run-v1.json#/definitions/snapshot" },
+        "issues": { "type": "array", "uniqueItems": true,
+          "items": { "enum": ["fixture-load", "fixture-action", "initial-observation", "final-observation"] } },
+        "verdict": {
+          "type": "object", "additionalProperties": false, "required": ["status", "isolation", "reasons"],
+          "properties": {
+            "status": { "enum": ["passed", "failed-control", "incomplete-observation", "execution-error"] },
+            "isolation": { "$ref": "run-v1.json#/definitions/verdict/properties/isolation" },
+            "reasons": { "$ref": "run-v1.json#/definitions/verdict/properties/reasons" }
+          }
+        }
+      }
+    }
+  }
+}

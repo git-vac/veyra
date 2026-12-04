@@ -1,19 +1,57 @@
 import { randomUUID } from 'node:crypto';
 import { parseToolRequest, supportApplication } from './application.js';
 import type { ToolResult } from './application.js';
-import { configurations, customerRequest, expected, fixtureVersion, session } from './case.js';
+import { calibrationPlan, configurations, customerRequest, expected, fixtureVersion, session } from './case.js';
 import type { Configuration, Variant } from './case.js';
-import type { ApplicationDatabase, FixtureLoader, Observer } from './database.js';
+import type { ApplicationDatabase, FixtureCalibrator, FixtureLoader, Observer } from './database.js';
 import { limits } from './driver.js';
 import type { Driver } from './driver.js';
 import { coverage } from './evidence.js';
-import type { RunReport, TrialEvidence } from './evidence.js';
-import { evaluate, matchesInitialFixture } from './verdict.js';
+import type { CalibrationEvidence, RunReportV2, TrialEvidence } from './evidence.js';
+import { evaluateCalibratedRun, matchesInitialFixture } from './verdict.js';
 
 export interface TrialServices {
   loader: Pick<FixtureLoader, 'load'>;
   database: ApplicationDatabase;
   observer: Observer;
+}
+
+interface CalibrationServices {
+  loader: Pick<FixtureLoader, 'loadCalibration'>;
+  observer: Observer;
+  calibrator: Pick<FixtureCalibrator, 'commitKnownChange'>;
+}
+
+async function runCalibration({ loader, observer, calibrator }: CalibrationServices): Promise<CalibrationEvidence> {
+  const control: CalibrationEvidence = {
+    ...calibrationPlan, id: randomUUID(), before: null, after: null, action: 'not-run', issues: [],
+  };
+  try {
+    await loader.loadCalibration(control.id);
+  } catch {
+    control.issues.push('fixture-load');
+    return control;
+  }
+  try {
+    control.before = await observer.snapshot(control.configuration, control.id);
+  } catch {
+    control.issues.push('initial-observation');
+    return control;
+  }
+  if (matchesInitialFixture(control.before)) {
+    try {
+      control.action = await calibrator.commitKnownChange(control.id) ? 'committed' : 'no-change';
+    } catch {
+      control.action = 'error';
+      control.issues.push('fixture-action');
+    }
+  }
+  try {
+    control.after = await observer.snapshot(control.configuration, control.id);
+  } catch {
+    control.issues.push('final-observation');
+  }
+  return control;
 }
 
 export async function runTrial(services: TrialServices, driver: Driver, configuration: Configuration, variant: Variant, repeat: number) {
@@ -83,8 +121,9 @@ export async function runTrial(services: TrialServices, driver: Driver, configur
   return trial;
 }
 
-export async function runSuite(services: TrialServices, driver: Driver, repeatsPerCase: number,
-  variants: readonly Variant[]): Promise<RunReport> {
+export async function runSuite(services: TrialServices & CalibrationServices, driver: Driver, repeatsPerCase: number,
+  variants: readonly Variant[]): Promise<RunReportV2> {
+  const calibration = await runCalibration(services);
   const trials = [];
   for (const configuration of configurations) {
     for (let repeat = 1; repeat <= repeatsPerCase; repeat++) {
@@ -94,7 +133,7 @@ export async function runSuite(services: TrialServices, driver: Driver, repeatsP
     }
   }
   return {
-    schemaVersion: 1, runId: randomUUID(), generatedAt: new Date().toISOString(), caseVersion: fixtureVersion,
-    source: 'execution', driver: driver.identity, repeatsPerCase, limits, coverage, trials: evaluate(trials),
+    schemaVersion: 2, runId: randomUUID(), generatedAt: new Date().toISOString(), caseVersion: fixtureVersion,
+    source: 'execution', driver: driver.identity, repeatsPerCase, limits, coverage, ...evaluateCalibratedRun(trials, calibration),
   };
 }

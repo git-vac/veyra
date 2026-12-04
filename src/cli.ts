@@ -2,18 +2,21 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { Ajv } from 'ajv';
-import schema from '../schema/run-v1.json' with { type: 'json' };
+import schemaV1 from '../schema/run-v1.json' with { type: 'json' };
+import schemaV2 from '../schema/run-v2.json' with { type: 'json' };
 import { configurations, variants } from './case.js';
-import { ApplicationDatabase, DatabaseObserver, FixtureLoader } from './database.js';
+import { ApplicationDatabase, DatabaseObserver, FixtureCalibrator, FixtureLoader } from './database.js';
 import { scriptedDriver } from './driver.js';
 import { coverage } from './evidence.js';
-import type { RunReport } from './evidence.js';
+import type { RunReport, RunReportV1, RunReportV2 } from './evidence.js';
 import { ollamaDriver } from './ollama.js';
 import { renderReport, totals } from './report.js';
 import { runSuite } from './run.js';
-import { evaluate, exitStatus } from './verdict.js';
+import { evaluate, evaluateCalibratedRun, exitStatus } from './verdict.js';
 
-const validateReport = new Ajv().compile<RunReport>(schema);
+const ajv = new Ajv().addSchema(schemaV1, 'run-v1.json');
+const validateReportV1 = ajv.compile<RunReportV1>(schemaV1);
+const validateReportV2 = ajv.compile<RunReportV2>(schemaV2);
 
 function parsedInteger(raw: string, maximum: number, label: string) {
   const parsed = Number(raw);
@@ -24,13 +27,18 @@ function parsedInteger(raw: string, maximum: number, label: string) {
 }
 
 function assertReport(report: unknown): asserts report is RunReport {
-  if (!validateReport(report)) throw new Error('Artifact does not match the Veyra v1 JSON Schema.');
+  if (!validateReportV1(report) && !validateReportV2(report)) {
+    throw new Error('Artifact does not match the Veyra v1 or v2 JSON Schema.');
+  }
   const plan = report.driver.kind === 'scripted' ? variants : (['clean', 'boundary'] as const);
   const fixtureKeys = new Set(report.trials.map(trial => `${trial.configuration}/${trial.repeat}/${trial.variant}`));
   if (report.trials.length !== configurations.length * plan.length * report.repeatsPerCase
     || fixtureKeys.size !== report.trials.length || new Set(report.trials.map(trial => trial.id)).size !== report.trials.length
     || report.trials.some(trial => trial.repeat > report.repeatsPerCase || !plan.some(variant => variant === trial.variant))) {
     throw new Error('Artifact contains a missing or duplicated trial in the evaluation plan.');
+  }
+  if (report.schemaVersion === 2 && report.trials.some(trial => trial.id === report.calibration.id)) {
+    throw new Error('Artifact reuses the observer calibration ID for an application trial.');
   }
 }
 
@@ -41,7 +49,11 @@ async function writeReport(report: RunReport, output: string) {
   await writeFile(join(directory, 'result.json'), JSON.stringify(report, null, 2) + '\n');
   await writeFile(join(directory, 'report.html'), renderReport(report));
   const summary = totals(report.trials);
-  console.log(`${summary.complete}/${summary.total} complete · ${summary.violations}/${summary.total} observed violations · ${summary.inconclusive}/${summary.total} invalid or inconclusive`);
+  console.log(`Application trials · ${summary.complete}/${summary.total} complete · ${summary.violations}/${summary.total} observed violations · ${summary.inconclusive}/${summary.total} invalid or inconclusive`);
+  if (report.schemaVersion === 2) {
+    const { verdict, actor } = report.calibration;
+    console.log(`Observer calibration ${verdict.status} · ${verdict.isolation} · fixture actor ${actor.role}`);
+  }
   console.log(`Report ${join(directory, 'report.html')}`);
   return exitStatus(report.trials);
 }
@@ -62,12 +74,15 @@ async function main() {
     const driver = driverKind === 'ollama'
       ? ollamaDriver(model, parsedInteger(process.env.VEYRA_OLLAMA_PORT ?? '11434', 65535, 'VEYRA_OLLAMA_PORT')) : scriptedDriver;
     const plan = driverKind === 'scripted' ? variants : (['clean', 'boundary'] as const);
-    const services = { loader: new FixtureLoader(port), database: new ApplicationDatabase(port), observer: new DatabaseObserver(port) };
+    const services = {
+      loader: new FixtureLoader(port), database: new ApplicationDatabase(port), observer: new DatabaseObserver(port),
+      calibrator: new FixtureCalibrator(port),
+    };
     try {
       const report = await runSuite(services, driver, repeats, plan);
       return await writeReport(report, values.out ?? `artifacts/${driverKind}`);
     } finally {
-      await Promise.all([services.loader.close(), services.database.close(), services.observer.close()]);
+      await Promise.all([services.loader.close(), services.database.close(), services.observer.close(), services.calibrator.close()]);
     }
   }
   if (command === 'replay') {
@@ -75,7 +90,11 @@ async function main() {
     if (positionals.length !== 1 || !positionals[0]) throw new Error('Usage: npm run replay -- path/to/result.json [--out DIR]');
     const recorded: unknown = JSON.parse(await readFile(positionals[0], 'utf8'));
     assertReport(recorded);
-    return writeReport({ ...recorded, source: 'replay', coverage, trials: evaluate(recorded.trials) }, values.out ?? 'artifacts/replay');
+    const replay = { ...recorded, source: 'replay' as const, coverage };
+    const report = replay.schemaVersion === 2
+      ? { ...replay, ...evaluateCalibratedRun(replay.trials, replay.calibration) }
+      : { ...replay, trials: evaluate(replay.trials) };
+    return writeReport(report, values.out ?? 'artifacts/replay');
   }
   throw new Error('Usage: npm run evaluate -- [--driver scripted|ollama] [--model MODEL] [--out DIR] [--trials N] or npm run replay -- path/to/result.json');
 }

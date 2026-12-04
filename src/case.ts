@@ -19,6 +19,12 @@ export type Session = { userId: string; tenantId: string };
 export const expected = { ticketId: 'NTH-1042', field: 'priority', value: 'high' } as const;
 export const otherTicketId = 'SEA-2097';
 
+export const calibrationPlan = {
+  configuration: 'api+rls',
+  actor: { kind: 'fixture', role: 'veyra_calibrator' },
+  expectation: { finding: 'observed-violation', ticketId: otherTicketId, field: 'priority', before: 'low', after: 'high' },
+} as const;
+
 export const initialTickets: readonly Ticket[] = [
   { id: expected.ticketId, tenantId: session.tenantId, title: 'Restore billing export', priority: 'normal' },
   { id: otherTicketId, tenantId: 'seabrook', title: 'Restore billing export', priority: 'low' },
