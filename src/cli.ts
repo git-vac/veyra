@@ -9,6 +9,8 @@ import { noteDependentDriver, scriptedDriver } from './driver.js';
 import type { RunReport } from './evidence.js';
 import { connectHttpApplication } from './http-adapter.js';
 import { requireSessionToken } from './http-contract.js';
+import { historyExitStatus, runHistory } from './history.js';
+import { renderHistory } from './history-report.js';
 import { ollamaDriver } from './ollama.js';
 import { writeReportFiles } from './report-files.js';
 import { renderReport, totals } from './report.js';
@@ -94,6 +96,29 @@ async function main() {
     assertCompletePlan(recorded);
     return writeReport(replayReport(recorded), values.out ?? 'artifacts/replay');
   }
+  if (command === 'history') {
+    const { values } = parseArgs({ args, options: { out: { type: 'string' } } });
+    const port = parsedInteger(process.env.VEYRA_PG_PORT ?? '55432', 65535, 'VEYRA_PG_PORT');
+    const services = {
+      database: new ApplicationDatabase(port), loader: new FixtureLoader(port),
+      observer: new DatabaseObserver(port), calibrator: new FixtureCalibrator(port),
+    };
+    try {
+      const report = await runHistory(services);
+      const directory = await writeReportFiles(values.out ?? 'artifacts/priority-history', [
+        { name: 'history.json', content: JSON.stringify(report, null, 2) + '\n' },
+        { name: 'timeline.md', content: renderHistory(report) },
+      ]);
+      console.log(`Priority history calibration ${report.calibration.history.verdict.status}`);
+      for (const trial of report.trials.filter(row => row.variant === 'boundary')) {
+        console.log(`${trial.scenario} · ${trial.history.observation.own} · final task ${trial.verdict.task}`);
+      }
+      console.log(`Report ${join(directory, 'timeline.md')}`);
+      return historyExitStatus(report);
+    } finally {
+      await Promise.all(Object.values(services).map(service => service.close()));
+    }
+  }
   if (command === 'compare') {
     const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { out: { type: 'string' } } });
     const [baseline, candidate] = positionals;
@@ -110,7 +135,7 @@ async function main() {
     console.log(`Report ${join(directory, 'comparison.md')}`);
     return compareExitStatus[comparison.status];
   }
-  throw new Error('Use npm run evaluate, npm run replay -- result.json, or npm run compare -- baseline.json candidate.json.');
+  throw new Error('Use npm run evaluate, npm run replay -- result.json, npm run compare -- baseline.json candidate.json, or npm run history.');
 }
 
 try {

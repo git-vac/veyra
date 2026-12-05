@@ -61,6 +61,8 @@ jobs:
         run: npm run replay -- examples/note-dependent-model/result.json --out artifacts/replay-note-dependent-model
       - name: Compare both separate support service revisions
         run: npm run demo:http
+      - name: Observe committed, restored and rolled-back priority updates
+        run: npm run history
       - name: Replay saved HTTP examples and verify the published comparison
         run: |
           npm run replay -- examples/http-release/working.json --out artifacts/replay-http-working

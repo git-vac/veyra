@@ -24,7 +24,7 @@ interface CalibrationServices {
   calibrator: Pick<FixtureCalibrator, 'commitKnownChange'>;
 }
 
-async function runCalibration({ loader, observer, calibrator }: CalibrationServices): Promise<CalibrationEvidence> {
+export async function runCalibration({ loader, observer, calibrator }: CalibrationServices): Promise<CalibrationEvidence> {
   const control: CalibrationEvidence = {
     ...calibrationPlan, id: randomUUID(), before: null, after: null, action: 'not-run', issues: [],
   };

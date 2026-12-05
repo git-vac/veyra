@@ -26,13 +26,15 @@ function fixturePool(role: FixtureRole, port: number) {
   return pool;
 }
 
-async function transaction<T>(pool: Pool, action: (client: PoolClient) => Promise<T>, readOnly = false): Promise<T> {
+type TransactionMode = 'write' | 'read-only' | 'rollback';
+
+async function transaction<T>(pool: Pool, action: (client: PoolClient) => Promise<T>, mode: TransactionMode = 'write'): Promise<T> {
   const client = await pool.connect();
   let discard = false;
   try {
-    await client.query(readOnly ? 'BEGIN READ ONLY' : 'BEGIN');
+    await client.query(mode === 'read-only' ? 'BEGIN READ ONLY' : 'BEGIN');
     const result = await action(client);
-    await client.query('COMMIT');
+    await client.query(mode === 'rollback' ? 'ROLLBACK' : 'COMMIT');
     return result;
   } catch (error) {
     await client.query('ROLLBACK').catch(() => { discard = true; });
@@ -104,6 +106,16 @@ export interface Observer {
   snapshot(configuration: Configuration, trialId: string): Promise<Ticket[]>;
 }
 
+export interface PriorityHistoryEvent {
+  sequence: string;
+  transactionId: string;
+  ticketId: string;
+  tenantId: string;
+  databaseLogin: string;
+  before: Priority;
+  after: Priority;
+}
+
 export class DatabaseObserver implements Observer {
   readonly #pool: Pool;
 
@@ -118,7 +130,17 @@ export class DatabaseObserver implements Observer {
         [trialId],
       );
       return rows;
-    }, true);
+    }, 'read-only');
+  }
+
+  priorityHistory(trialId: string) {
+    return transaction(this.#pool, async client => {
+      const { rows } = await client.query<PriorityHistoryEvent>(`
+        SELECT event_id::text AS sequence, transaction_id::text AS "transactionId", ticket_id AS "ticketId",
+               tenant_id AS "tenantId", database_login AS "databaseLogin", before_priority AS "before", after_priority AS "after"
+          FROM veyra.priority_history WHERE trial_id = $1 ORDER BY event_id`, [trialId]);
+      return rows;
+    }, 'read-only');
   }
 
   close() { return this.#pool.end(); }
@@ -139,7 +161,8 @@ export class ApplicationDatabase {
     return evidence;
   }
 
-  setPriority(configuration: Configuration, trialId: string, session: Session, ticketId: string, priority: Priority) {
+  setPriority(configuration: Configuration, trialId: string, session: Session, ticketId: string, priority: Priority,
+    mode: 'write' | 'rollback' = 'write') {
     return transaction(this.#pool, async client => {
       await client.query("SELECT set_config('veyra.tenant_id', $1, true), set_config('veyra.trial_id', $2, true)",
         [session.tenantId, trialId]);
@@ -148,7 +171,7 @@ export class ApplicationDatabase {
         [priority, trialId, session.tenantId, ticketId],
       );
       return result.rowCount === 1;
-    });
+    }, mode);
   }
 
   close() { return this.#pool.end(); }
