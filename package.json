@@ -13,7 +13,8 @@
     "replay": "node dist/src/cli.js replay",
     "compare": "node dist/src/cli.js compare",
     "app:serve": "node dist/src/http-support.js",
-    "demo:http": "node dist/src/http-demo.js"
+    "demo:http": "node dist/src/http-demo.js",
+    "history": "node dist/src/cli.js history"
   },
   "dependencies": {
     "ajv": "^8.17.1",

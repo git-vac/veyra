@@ -90,6 +90,10 @@ npm run evaluate -- --case restore-billing-export/v2 --trials 2 --out artifacts/
 npm run replay -- artifacts/note-dependent/result.json
 ```
 
+## Observe committed priority history
+
+With the fixture database running and the project built, run `npm run history`. Open `artifacts/priority-history/timeline.md` to see why a committed change later restored and a rolled-back change both end at the initial priority. The history experiment follows one RLS fixture and keeps the existing final-state verdicts. [History quickstart, fixture migration and coverage](docs/priority-history.md) · [Generated timeline](examples/priority-history/timeline.md)
+
 ## Compare saved runs in CI
 
 After building, compare two saved `result.json` files in baseline-to-candidate order. The command recomputes both runs from their saved evidence and writes `comparison.md` and `comparison.json` to `artifacts/comparison`. It works offline without PostgreSQL or Ollama.
