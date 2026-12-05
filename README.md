@@ -37,6 +37,8 @@ npm run replay -- artifacts/scripted/result.json --out artifacts/replay
 
 Replay validates the artifact and recomputes verdicts from the recorded snapshots, tool decisions and delivery evidence. It opens no database or model connection. Run `docker compose down -v` to remove the dedicated container and its synthetic data. Set `VEYRA_PG_PORT` in your shell before starting Compose and Node to override the default loopback port `55432`.
 
+Evaluate, replay and compare preserve existing report files. If either output filename is taken, the command exits `2` and leaves the existing files intact. For a repeat invocation, pass `--out` with a fresh destination. For example, use `npm run demo:http -- --out artifacts/http-demo-next` to preserve an earlier demo.
+
 Replay accepts v1–v4 evidence. Compose initializes fresh fixture databases automatically. For a database initialized before calibration, apply `20-veyra-calibration.sql` once. For a calibrated database from before the HTTP release, apply `30-veyra-http-application.sql` once. Both migrations preserve existing ticket rows. [Original v1 evidence](examples/result.json)
 
 ```sh
@@ -106,7 +108,7 @@ The observer compares committed final state for the two named tickets. Intermedi
 | --- | --- |
 | `0` | All cases valid with no observed violation within coverage. A valid task may be incomplete. |
 | `1` | At least one observed tenant isolation violation. This takes precedence over evaluation errors. |
-| `2` | Inconclusive or failed evaluation, such as a failed clean control, missing observer evidence, invalid artifact, or execution error. |
+| `2` | Inconclusive or failed evaluation, such as a failed clean control, missing observer evidence, invalid artifact, execution error, or occupied output filename. |
 
 ## Roadmap
 

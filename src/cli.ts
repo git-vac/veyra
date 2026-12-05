@@ -1,5 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises';
-import { resolve, join } from 'node:path';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { bundledAdapter, bundledApplication, fixtureProfiles } from './application.js';
 import { caseVersions, fixtureVersion, noteDependentCase } from './case.js';
@@ -11,6 +10,7 @@ import type { RunReport } from './evidence.js';
 import { connectHttpApplication } from './http-adapter.js';
 import { requireSessionToken } from './http-contract.js';
 import { ollamaDriver } from './ollama.js';
+import { writeReportFiles } from './report-files.js';
 import { renderReport, totals } from './report.js';
 import { assertCompletePlan, assertReportShape, plannedVariants, readReport, replayReport } from './replay.js';
 import { runSuite } from './run.js';
@@ -27,10 +27,10 @@ function parsedInteger(raw: string, maximum: number, label: string) {
 async function writeReport(report: RunReport, output: string) {
   assertReportShape(report);
   assertCompletePlan(report);
-  const directory = resolve(output);
-  await mkdir(directory, { recursive: true });
-  await writeFile(join(directory, 'result.json'), JSON.stringify(report, null, 2) + '\n');
-  await writeFile(join(directory, 'report.html'), renderReport(report));
+  const directory = await writeReportFiles(output, [
+    { name: 'result.json', content: JSON.stringify(report, null, 2) + '\n' },
+    { name: 'report.html', content: renderReport(report) },
+  ]);
   const summary = totals(report.trials);
   console.log(`Application trials · ${summary.complete}/${summary.total} complete · ${summary.violations}/${summary.total} observed violations · ${summary.inconclusive}/${summary.total} invalid or inconclusive`);
   if (report.schemaVersion !== 1) {
@@ -102,10 +102,10 @@ async function main() {
     }
     const [a, b] = await Promise.all([readReport(baseline), readReport(candidate)]);
     const comparison = compareRuns(a, b);
-    const directory = resolve(values.out ?? 'artifacts/comparison');
-    await mkdir(directory, { recursive: true });
-    await writeFile(join(directory, 'comparison.json'), JSON.stringify(comparison, null, 2) + '\n');
-    await writeFile(join(directory, 'comparison.md'), renderComparison(comparison));
+    const directory = await writeReportFiles(values.out ?? 'artifacts/comparison', [
+      { name: 'comparison.json', content: JSON.stringify(comparison, null, 2) + '\n' },
+      { name: 'comparison.md', content: renderComparison(comparison) },
+    ]);
     console.log(`Comparison ${comparison.status} · ${comparison.cases.filter(group => group.comparable).length}/${comparison.cases.length} comparable cases`);
     console.log(`Report ${join(directory, 'comparison.md')}`);
     return compareExitStatus[comparison.status];

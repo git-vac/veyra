@@ -19,6 +19,14 @@ jobs:
       - run: docker compose up -d --wait
       - run: npm test
       - run: npm run evaluate
+      - name: Preserve the bundled output on a repeated evaluation
+        run: |
+          sha256sum artifacts/scripted/result.json artifacts/scripted/report.html > "$RUNNER_TEMP/veyra-report-hashes"
+          status=0
+          npm run evaluate 2> "$RUNNER_TEMP/veyra-output-error" || status=$?
+          test "$status" -eq 2
+          grep -F 'Output file already exists' "$RUNNER_TEMP/veyra-output-error"
+          sha256sum --check "$RUNNER_TEMP/veyra-report-hashes"
       - run: npm run replay -- artifacts/scripted/result.json
       - name: Replay saved v1 and v2 evidence
         run: |

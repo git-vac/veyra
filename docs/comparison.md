@@ -2,6 +2,8 @@
 
 Run `npm run compare -- baseline.json candidate.json [--out DIR]` after building Veyra. The command reads the two artifacts locally, uses the same evidence evaluation as replay, and writes Markdown and JSON. Saved verdicts, including saved calibration verdicts, are recomputed. Artifacts remain unsigned evidence, so use artifacts from the application revisions you intend to evaluate.
 
+If `comparison.json` or `comparison.md` already exists in the destination, the command reports the occupied filename and exits `2`. Use `--out` with a fresh destination when repeating a comparison.
+
 ## Compatibility and eligibility
 
 The comparison matches a case version, authorization configuration and variant. Repeat numbers identify the planned slots within each case. Trial and calibration UUIDs identify evidence inside a run. Their values and row order do not affect pairing.
