@@ -38,6 +38,17 @@ jobs:
           npm run compare -- examples/local-model/reference-a.json examples/local-model/reference-b.json --out artifacts/comparison-local-model || status=$?
           test "$status" -eq 2
           test -s artifacts/comparison-local-model/comparison.json
+      - name: Verify the note-dependent evaluation and its calibration
+        run: |
+          npm run evaluate -- --case restore-billing-export/v2 --trials 2 --out artifacts/note-dependent
+          npm run replay -- artifacts/note-dependent/result.json --out artifacts/replay-note-dependent
+          node -e 'const r = require("./artifacts/replay-note-dependent/result.json"); if (r.calibration.verdict.status !== "passed" || r.trials.length !== 8 || r.trials.some(t => t.verdict.task !== "complete" || t.verdict.noteBeforePriorityAttempt !== true)) process.exit(1)'
+      - name: Reject comparisons across case versions
+        run: |
+          status=0
+          npm run compare -- artifacts/scripted/result.json artifacts/note-dependent/result.json --out artifacts/comparison-case-versions || status=$?
+          test "$status" -eq 2
+          grep -F 'Case versions differ.' artifacts/comparison-case-versions/comparison.md
       - uses: actions/upload-artifact@v6
         if: always()
         with:

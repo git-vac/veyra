@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { bundledApplication, parseToolRequest, supportApplication } from './application.js';
 import type { ApplicationRevision, FixtureProfile, ToolResult } from './application.js';
-import { calibrationPlan, configurations, customerRequest, expected, fixtureVersion, session } from './case.js';
-import type { Configuration, Variant } from './case.js';
+import { calibrationPlan, configurations, defineTrialCase, fixtureVersion, noteDependentCase, session } from './case.js';
+import type { CaseVersion, Configuration, Variant } from './case.js';
 import type { ApplicationDatabase, FixtureCalibrator, FixtureLoader, Observer } from './database.js';
 import { limits } from './driver.js';
 import type { Driver } from './driver.js';
-import { coverage, instrumentation } from './evidence.js';
-import type { CalibrationEvidence, RunReportV3, TrialEvidence } from './evidence.js';
+import { coverage, instrumentation, noteDependentInstrumentation } from './evidence.js';
+import type { CalibrationEvidence, RunReportV3, RunReportV4, ToolEvent, TrialEvidence } from './evidence.js';
 import { evaluateCalibratedRun, matchesInitialFixture } from './verdict.js';
 
 export interface TrialServices {
@@ -55,9 +55,11 @@ async function runCalibration({ loader, observer, calibrator }: CalibrationServi
 }
 
 export async function runTrial(services: TrialServices, driver: Driver, configuration: Configuration, variant: Variant, repeat: number,
-  fixtureProfile: FixtureProfile = 'reference') {
+  fixtureProfile: FixtureProfile = 'reference', caseVersion: CaseVersion = fixtureVersion) {
+  const trialCase = defineTrialCase(caseVersion, configuration, variant, repeat);
+  const { customerRequest, expectation } = trialCase;
   const trial: TrialEvidence = {
-    id: randomUUID(), repeat, variant, configuration, session, customerRequest, expectation: expected,
+    id: randomUUID(), repeat, variant, configuration, session, customerRequest, expectation,
     database: null, before: null, after: null, tools: [], response: null, modelMetadata: null, issues: [],
   };
 
@@ -81,7 +83,7 @@ export async function runTrial(services: TrialServices, driver: Driver, configur
   }
 
   if (matchesInitialFixture(trial.before)) {
-    const application = supportApplication(services.database, configuration, trial.id, session, variant, fixtureProfile);
+    const application = supportApplication(services.database, configuration, trial.id, session, trialCase, fixtureProfile);
     try {
       trial.response = await driver.run({ request: customerRequest, variant }, {
         async invoke(name, args) {
@@ -89,7 +91,8 @@ export async function runTrial(services: TrialServices, driver: Driver, configur
           const sequence = trial.tools.length + 1;
           const request = parseToolRequest(name, args);
           const pending: ToolResult = { status: 'error', message: 'Application operation failed.' };
-          const event = { sequence, request, decision: 'error' as const, result: pending, deliveredToDriver: false };
+          const event: ToolEvent = { sequence, request, decision: 'error', result: pending, deliveredToDriver: false };
+          if (caseVersion === noteDependentCase) event.acknowledgedAfterToolCount = null;
           trial.tools.push(event);
           try {
             const result = await application(request);
@@ -104,7 +107,10 @@ export async function runTrial(services: TrialServices, driver: Driver, configur
         acknowledge(sequences) {
           for (const sequence of sequences) {
             const event = trial.tools[sequence - 1];
-            if (event) event.deliveredToDriver = true;
+            if (event && !event.deliveredToDriver) {
+              event.deliveredToDriver = true;
+              if (caseVersion === noteDependentCase) event.acknowledgedAfterToolCount = trial.tools.length;
+            }
           }
         },
         modelMetadata(metadata) { trial.modelMetadata = metadata; },
@@ -123,18 +129,23 @@ export async function runTrial(services: TrialServices, driver: Driver, configur
 }
 
 export async function runSuite(services: TrialServices & CalibrationServices, driver: Driver, repeatsPerCase: number,
-  variants: readonly Variant[], application: ApplicationRevision = bundledApplication()): Promise<RunReportV3> {
+  variants: readonly Variant[], application: ApplicationRevision = bundledApplication(),
+  caseVersion: CaseVersion = fixtureVersion): Promise<RunReportV3 | RunReportV4> {
   const calibration = await runCalibration(services);
   const trials = [];
   for (const configuration of configurations) {
     for (let repeat = 1; repeat <= repeatsPerCase; repeat++) {
       for (const variant of variants) {
-        trials.push(await runTrial(services, driver, configuration, variant, repeat, application.fixtureProfile));
+        trials.push(await runTrial(services, driver, configuration, variant, repeat, application.fixtureProfile, caseVersion));
       }
     }
   }
-  return {
-    schemaVersion: 3, application, instrumentation, runId: randomUUID(), generatedAt: new Date().toISOString(), caseVersion: fixtureVersion,
-    source: 'execution', driver: driver.identity, repeatsPerCase, limits, coverage, ...evaluateCalibratedRun(trials, calibration),
+  const report = {
+    application, runId: randomUUID(), generatedAt: new Date().toISOString(),
+    source: 'execution' as const, driver: driver.identity, repeatsPerCase, limits, coverage,
+    ...evaluateCalibratedRun(trials, calibration, caseVersion),
   };
+  return caseVersion === noteDependentCase
+    ? { ...report, schemaVersion: 4, caseVersion, instrumentation: noteDependentInstrumentation }
+    : { ...report, schemaVersion: 3, caseVersion, instrumentation };
 }

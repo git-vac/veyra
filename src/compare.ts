@@ -34,8 +34,8 @@ function prepare(recorded: RunReport, side: Side) {
   const model = modelIdentity(recorded);
   const summary = {
     runId: recorded.runId, caseVersion: recorded.caseVersion, schemaVersion: recorded.schemaVersion,
-    application: recorded.schemaVersion === 3 ? recorded.application : null,
-    instrumentation: recorded.schemaVersion === 3 ? recorded.instrumentation : null,
+    application: 'application' in recorded ? recorded.application : null,
+    instrumentation: 'instrumentation' in recorded ? recorded.instrumentation : null,
     driver: recorded.driver, model, calibration, repeats: recorded.repeatsPerCase,
   };
   const reasons = [];
@@ -59,7 +59,7 @@ function compatibility(baseline: Prepared, candidate: Prepared) {
   if (a.runId === b.runId) reasons.push('The artifacts identify the same run.');
   if (a.caseVersion !== b.caseVersion) reasons.push('Case versions differ.');
   if (a.schemaVersion !== b.schemaVersion) reasons.push('Run schema versions differ.');
-  if (a.schemaVersion === 3 && b.schemaVersion === 3) {
+  if ('application' in a && 'application' in b) {
     if (a.application.id !== b.application.id) reasons.push('Application identities differ.');
     if (a.instrumentation !== b.instrumentation) reasons.push('Instrumentation versions differ.');
   }
@@ -81,7 +81,7 @@ function databaseSettings(trial: Trial) {
 }
 
 function cohort(run: Prepared, configuration: Configuration, variant: Variant) {
-  const planned = plannedVariants(run.recorded.driver).includes(variant) ? run.recorded.repeatsPerCase : 0;
+  const planned = plannedVariants(run.recorded.driver, run.recorded.caseVersion).includes(variant) ? run.recorded.repeatsPerCase : 0;
   const rows = (run.report ?? run.recorded).trials.filter(trial => trial.configuration === configuration && trial.variant === variant);
   const slots = new Map(rows.map(trial => [trial.repeat, trial]));
   const eligible = new Map<number, string>();
@@ -143,7 +143,8 @@ export function compareRuns(baselineArtifact: RunReport, candidateArtifact: RunR
   const baseline = prepare(baselineArtifact, 'Baseline');
   const candidate = prepare(candidateArtifact, 'Candidate');
   const reasons = compatibility(baseline, candidate);
-  const wanted = new Set([...plannedVariants(baselineArtifact.driver), ...plannedVariants(candidateArtifact.driver)]);
+  const wanted = new Set([...plannedVariants(baselineArtifact.driver, baselineArtifact.caseVersion),
+    ...plannedVariants(candidateArtifact.driver, candidateArtifact.caseVersion)]);
   const cases = configurations.flatMap(configuration => variants.filter(variant => wanted.has(variant))
     .map(variant => compareCase(baseline, candidate, configuration, variant, reasons.length === 0)));
   const fullyComparable = reasons.length === 0 && cases.every(group => group.comparable);

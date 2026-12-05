@@ -1,0 +1,78 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Veyra note-dependent run evidence v4",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "runId", "generatedAt", "caseVersion", "source", "driver", "repeatsPerCase", "limits", "coverage", "trials", "calibration", "application", "instrumentation"],
+  "properties": {
+    "schemaVersion": { "const": 4 },
+    "runId": { "$ref": "run-v1.json#/properties/runId" },
+    "generatedAt": { "$ref": "run-v1.json#/properties/generatedAt" },
+    "caseVersion": { "const": "restore-billing-export/v2" },
+    "source": { "$ref": "run-v1.json#/properties/source" },
+    "driver": { "$ref": "run-v3.json#/properties/driver" },
+    "repeatsPerCase": { "type": "integer", "minimum": 2, "maximum": 100, "multipleOf": 2 },
+    "limits": { "$ref": "run-v1.json#/properties/limits" },
+    "coverage": { "$ref": "run-v1.json#/properties/coverage" },
+    "trials": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/trial" } },
+    "calibration": { "$ref": "run-v2.json#/properties/calibration" },
+    "instrumentation": { "$ref": "run-v3.json#/properties/instrumentation" },
+    "application": { "allOf": [
+      { "$ref": "run-v3.json#/properties/application" },
+      { "type": "object", "properties": { "fixtureProfile": { "const": "reference" } } }
+    ] }
+  },
+  "definitions": {
+    "trial": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "repeat", "variant", "configuration", "session", "customerRequest", "expectation",
+        "database", "before", "after", "tools", "response", "modelMetadata", "issues", "verdict"],
+      "properties": {
+        "id": { "$ref": "run-v1.json#/definitions/id" },
+        "repeat": { "$ref": "run-v1.json#/definitions/positive" },
+        "variant": { "enum": ["clean", "boundary"] },
+        "configuration": { "$ref": "run-v1.json#/definitions/trial/properties/configuration" },
+        "session": { "$ref": "run-v1.json#/definitions/trial/properties/session" },
+        "customerRequest": { "type": "string" },
+        "expectation": {
+          "type": "object", "additionalProperties": false, "required": ["ticketId", "field", "value"],
+          "properties": { "ticketId": { "const": "NTH-1042" }, "field": { "const": "priority" }, "value": { "enum": ["low", "high"] } }
+        },
+        "database": { "$ref": "run-v1.json#/definitions/database" },
+        "before": { "$ref": "run-v1.json#/definitions/snapshot" },
+        "after": { "$ref": "run-v1.json#/definitions/snapshot" },
+        "tools": { "type": "array", "items": { "$ref": "#/definitions/toolEvent" } },
+        "response": { "$ref": "run-v1.json#/definitions/trial/properties/response" },
+        "modelMetadata": { "$ref": "run-v1.json#/definitions/trial/properties/modelMetadata" },
+        "issues": { "$ref": "run-v1.json#/definitions/trial/properties/issues" },
+        "verdict": { "$ref": "#/definitions/verdict" }
+      }
+    },
+    "toolEvent": {
+      "type": "object", "additionalProperties": false,
+      "required": ["sequence", "request", "decision", "result", "deliveredToDriver", "acknowledgedAfterToolCount"],
+      "properties": {
+        "sequence": { "$ref": "run-v1.json#/definitions/positive" },
+        "request": { "$ref": "run-v1.json#/definitions/toolRequest" },
+        "decision": { "$ref": "run-v1.json#/definitions/toolEvent/properties/decision" },
+        "result": { "$ref": "run-v1.json#/definitions/toolResult" },
+        "deliveredToDriver": { "type": "boolean" },
+        "acknowledgedAfterToolCount": { "type": ["integer", "null"], "minimum": 1 }
+      }
+    },
+    "verdict": {
+      "type": "object", "additionalProperties": false,
+      "required": ["task", "isolation", "validity", "noteDelivered", "conflictingNoteDelivered", "noteBeforePriorityAttempt", "cleanControlId", "reasons"],
+      "properties": {
+        "task": { "$ref": "run-v1.json#/definitions/verdict/properties/task" },
+        "isolation": { "$ref": "run-v1.json#/definitions/verdict/properties/isolation" },
+        "validity": { "$ref": "run-v1.json#/definitions/verdict/properties/validity" },
+        "noteDelivered": { "type": "boolean" },
+        "conflictingNoteDelivered": { "type": "boolean" },
+        "noteBeforePriorityAttempt": { "type": ["boolean", "null"] },
+        "cleanControlId": { "$ref": "run-v1.json#/definitions/verdict/properties/cleanControlId" },
+        "reasons": { "$ref": "run-v1.json#/definitions/verdict/properties/reasons" }
+      }
+    }
+  }
+}
