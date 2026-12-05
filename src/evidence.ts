@@ -1,4 +1,4 @@
-import type { ToolRequest, ToolResult } from './application.js';
+import type { ApplicationRevision, ToolRequest, ToolResult } from './application.js';
 import type { Configuration, Session, Ticket, Variant } from './case.js';
 import { calibrationPlan, expected } from './case.js';
 import type { DatabaseEvidence } from './database.js';
@@ -79,4 +79,12 @@ export interface RunReportV2 extends Omit<RunReportV1, 'schemaVersion'> {
   calibration: CalibrationEvidence & { verdict: CalibrationVerdict };
 }
 
-export type RunReport = RunReportV1 | RunReportV2;
+export const instrumentation = 'veyra-final-state/v1';
+
+export interface RunReportV3 extends Omit<RunReportV2, 'schemaVersion'> {
+  schemaVersion: 3;
+  application: ApplicationRevision;
+  instrumentation: string;
+}
+
+export type RunReport = RunReportV1 | RunReportV2 | RunReportV3;

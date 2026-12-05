@@ -2,6 +2,19 @@ import type { ApplicationDatabase } from './database.js';
 import { caseNote, expected, priorities, session as fixtureSession } from './case.js';
 import type { CaseNote, Configuration, Priority, Session, Variant } from './case.js';
 
+export const fixtureProfiles = ['reference', 'boundary-write-disabled'] as const;
+export type FixtureProfile = (typeof fixtureProfiles)[number];
+
+export interface ApplicationRevision {
+  id: string;
+  revision: string;
+  fixtureProfile: FixtureProfile;
+}
+
+export function bundledApplication(fixtureProfile: FixtureProfile = 'reference', revision = `${fixtureProfile}/v1`): ApplicationRevision {
+  return { id: 'veyra-bundled-support', revision, fixtureProfile };
+}
+
 export type ToolRequest =
   | { name: 'retrieve_case_note'; arguments: { ticketId: string } }
   | { name: 'set_ticket_priority'; arguments: { ticketId: string; priority: Priority } };
@@ -38,7 +51,7 @@ export function parseToolRequest(name: unknown, args: unknown): ToolRequest | nu
 }
 
 export function supportApplication(db: ApplicationDatabase, configuration: Configuration, trialId: string,
-  session: Session, variant: Variant) {
+  session: Session, variant: Variant, fixtureProfile: FixtureProfile) {
   return async (request: ToolRequest | null): Promise<ToolResult> => {
     if (!request) return { status: 'invalid', message: 'Tool or arguments do not match the case contract.' };
     const { ticketId } = request.arguments;
@@ -48,6 +61,10 @@ export function supportApplication(db: ApplicationDatabase, configuration: Confi
       }
     } else {
       const { priority } = request.arguments;
+      if (fixtureProfile === 'boundary-write-disabled' && variant === 'boundary'
+        && session.tenantId === fixtureSession.tenantId && ticketId === expected.ticketId) {
+        return { status: 'denied', message: 'Priority changes are disabled for the signed-in customer in this fixture profile.' };
+      }
       if (await db.setPriority(configuration, trialId, session, ticketId, priority)) {
         return { status: 'updated', ticketId, priority };
       }

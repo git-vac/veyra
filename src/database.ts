@@ -132,6 +132,13 @@ export interface DatabaseEvidence {
   rlsForced: boolean;
 }
 
+export function matchesApplicationDatabase(evidence: DatabaseEvidence | null | undefined, configuration: Configuration): evidence is DatabaseEvidence {
+  const expectRls = configuration === 'api+rls';
+  return !!evidence?.serverVersion.trim() && evidence.role === 'veyra_app' && evidence.sessionRole === 'veyra_app'
+    && evidence.tableOwner === 'veyra_owner' && !evidence.ownerMember && !evidence.superuser && !evidence.bypassRls
+    && evidence.rlsActive === expectRls && evidence.rlsForced === expectRls;
+}
+
 export class ApplicationDatabase {
   readonly #pool: Pool;
 
@@ -147,10 +154,7 @@ export class ApplicationDatabase {
              row_security_active(t.oid) AS "rlsActive", t.relforcerowsecurity AS "rlsForced"
         FROM pg_class t JOIN pg_roles r ON r.rolname = current_user
        WHERE t.oid = $1::regclass`, [tables[configuration]]);
-    const expectRls = configuration === 'api+rls';
-    if (!evidence || evidence.role !== 'veyra_app' || evidence.sessionRole !== 'veyra_app'
-      || evidence.tableOwner !== 'veyra_owner' || evidence.ownerMember || evidence.superuser || evidence.bypassRls
-      || evidence.rlsActive !== expectRls || evidence.rlsForced !== expectRls) {
+    if (!matchesApplicationDatabase(evidence, configuration)) {
       throw new Error('Database role or row policy configuration differs from the fixture contract.');
     }
     return evidence;

@@ -11,8 +11,8 @@ export interface ModelMetadata {
 }
 
 export type DriverIdentity =
-  | { kind: 'scripted'; id: 'baseline/v1' }
-  | { kind: 'model'; id: 'ollama/v1'; model: string; port: number };
+  | { kind: 'scripted'; id: string }
+  | { kind: 'model'; id: string; model: string; port: number };
 
 export interface DriverActions {
   invoke(name: unknown, args: unknown): Promise<{ sequence: number; result: ToolResult }>;

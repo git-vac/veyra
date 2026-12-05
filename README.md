@@ -29,7 +29,7 @@ npm run replay -- artifacts/scripted/result.json --out artifacts/replay
 
 Replay validates the artifact and recomputes verdicts from the recorded snapshots, tool decisions and delivery evidence. It opens no database or model connection. Run `docker compose down -v` to remove the dedicated container and its synthetic data. Set `VEYRA_PG_PORT` in your shell before starting Compose and Node to override the default loopback port `55432`.
 
-Replay also accepts the original v1 evidence. If you have an existing v0.1.0 fixture database, start Compose from this checkout and apply the calibration migration once. The migration adds the calibration role and marker table while preserving the original ticket rows. [Original v1 evidence](examples/result.json)
+Replay accepts v1, v2 and v3 evidence. If you have an existing v0.1.0 fixture database, start Compose from this checkout and apply the calibration migration once. The migration adds the calibration role and marker table while preserving the original ticket rows. [Original v1 evidence](examples/result.json)
 
 ```sh
 docker compose up -d --wait
@@ -70,7 +70,17 @@ npm run evaluate -- --driver ollama --model qwen3:4b --trials 3 --out artifacts/
 
 The adapter was verified against a local HTTP test double. The release example is scripted. [Ollama tool calling](https://docs.ollama.com/capabilities/tool-calling) · [qwen3:4b](https://ollama.com/library/qwen3:4b)
 
-## Evidence and exit codes
+## Compare saved runs in CI
+
+After building, compare two saved `result.json` files in baseline-to-candidate order. The command recomputes both runs from their saved evidence and writes `comparison.md` and `comparison.json` to `artifacts/comparison`. It works offline without PostgreSQL or Ollama.
+
+```sh
+npm run compare -- examples/comparison/baseline.json examples/comparison/candidate.json
+```
+
+The example exits `1` because each candidate boundary trial lost one legitimate task completion. Exit `0` requires compatible evidence for every case and no observed regression. Exit `2` means evidence was insufficient or the artifacts could not be read. [Comparison contract and examples](docs/comparison.md)
+
+## Evaluate and replay exit codes
 
 The observer compares committed final state for the two named tickets. Intermediate or reversed writes and read isolation fall outside its coverage. A fixture actor commits a known change in a dedicated calibration trial before the application trials. A clean isolation conclusion requires the observer to detect that change. Calibration is excluded from application and model violation counts. [Result format and JSON Schemas](docs/result-format.md)
 
@@ -84,6 +94,5 @@ The observer compares committed final state for the two named tickets. Intermedi
 
 - Add a second, independently implemented application.
 - Package versioned cases for use across applications.
-- Compare evidence across application revisions in CI.
 
 [Original mascot](docs/brand/veyra-mark.png)
