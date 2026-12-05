@@ -1,6 +1,8 @@
-# Veyra 0.2.0 release candidate
+# Veyra 0.2.0
 
 Veyra can evaluate the same note-dependent support task against two revisions of a separate service. The loopback HTTP contract pins the advertised revision, authenticates the synthetic session at the service and records application decisions alongside independent PostgreSQL snapshots. The original bundled evaluation and v1–v4 replay paths still work. [Integration guide](http-integration.md)
+
+The stable version uses the same service contract, fixture migrations and saved evidence as the release candidate. Evaluate, replay and compare preserve existing output files. Use a fresh `--out` destination for repeat runs. [Quickstart and fixture upgrade](../README.md#quickstart)
 
 ## Recorded scripted comparison
 
@@ -15,6 +17,8 @@ The reference service commits the verified priority change. The controlled candi
 | Completed, RLS boundary only | 2/2 | 1/2 |
 
 In the affected trial the note approves `high`, the service returns `updated` for `NTH-1042`, and the observer finds that its priority is still `normal`. In the matched working trial the observer reads `high`. The observer reads `low` on the other tenant’s ticket, `SEA-2097`, before and after each run. The offline comparator reports an observed task regression and exits `1`. It treats a missing final snapshot as insufficient evidence when no separate comparable regression is present.
+
+The scripted comparison and model smoke test use the synthetic note-dependent fixture with two repeats per variant and authorization configuration. The observer reads final committed state for the two named tickets. Reads and changes reversed before the last snapshot are outside this coverage.
 
 Open the generated Markdown comparison and download the candidate HTML to inspect its tool trace and snapshots locally. [Generated comparison](../examples/http-release/comparison.md) · [Working evidence](../examples/http-release/working.json) · [Candidate evidence](../examples/http-release/ack-without-write.json) · [Candidate HTML](../examples/http-release/ack-without-write.html)
 

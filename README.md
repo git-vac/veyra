@@ -19,6 +19,12 @@ npm run demo:http
 
 Open `artifacts/http-demo/comparison/comparison.md`, then open `artifacts/http-demo/ack-without-write/report.html` and find the boundary trial for `api+rls` repeat 1. Both revisions deliver the note approving `high` and report a successful priority update. PostgreSQL shows `NTH-1042` at `high` after the working revision and at its initial `normal` after the candidate. `SEA-2097` remains `low` across both runs. The demo manages the two service processes and succeeds when the comparison detects the expected regression. The underlying compare command exits `1`. [Generated comparison](examples/http-release/comparison.md) · [Integration guide](docs/http-integration.md) · [Release notes](docs/release-0.2.0.md)
 
+To regenerate the candidate report from the saved evidence, run replay with a fresh destination. The replay works after the database and service have stopped.
+
+```sh
+npm run replay -- artifacts/http-demo/ack-without-write/result.json --out artifacts/http-demo-candidate-replayed
+```
+
 Run the original bundled experiment through the existing CLI.
 
 ```sh
@@ -39,15 +45,23 @@ Replay validates the artifact and recomputes verdicts from the recorded snapshot
 
 Evaluate, replay and compare preserve existing report files. If either output filename is taken, the command exits `2` and leaves the existing files intact. For a repeat invocation, pass `--out` with a fresh destination. For example, use `npm run demo:http -- --out artifacts/http-demo-next` to preserve an earlier demo.
 
-Replay accepts v1–v4 evidence. Compose initializes fresh fixture databases automatically. For a database initialized before calibration, apply `20-veyra-calibration.sql` once. For a calibrated database from before the HTTP release, apply `30-veyra-http-application.sql` once. Both migrations preserve existing ticket rows. [Original v1 evidence](examples/result.json)
+### Upgrade an existing fixture database
+
+Compose applies the fixture migrations when it initializes a fresh database. An existing v0.2.0 release-candidate database already has the required schema. For an older database, start Compose from this checkout and run only the migrations it lacks, in order. Both migrations preserve existing ticket rows.
+
+Run this command if the volume was initialized before observer calibration.
 
 ```sh
-docker compose up -d --wait
 docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d veyra -f /docker-entrypoint-initdb.d/20-veyra-calibration.sql
+```
+
+Run this command if the volume was initialized before the separate HTTP service.
+
+```sh
 docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -d veyra -f /docker-entrypoint-initdb.d/30-veyra-http-application.sql
 ```
 
-The evaluation commands were exercised against PostgreSQL 17.12. GitHub Actions provisions the fixture with Compose.
+Replay of v1–v4 evidence works offline and needs no fixture migration. The evaluation commands were exercised against PostgreSQL 17.12. GitHub Actions provisions the fixture with Compose. [Original v1 evidence](examples/result.json)
 
 ## Architecture
 
