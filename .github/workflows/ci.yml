@@ -16,6 +16,12 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Replay saved priority history before starting PostgreSQL
+        run: |
+          npm run build
+          cp examples/priority-history/history.json "$RUNNER_TEMP/veyra-priority-history.json"
+          npm run replay -- "$RUNNER_TEMP/veyra-priority-history.json" --out artifacts/replay-priority-history
+          cmp examples/priority-history/timeline.md artifacts/replay-priority-history/timeline.md
       - run: docker compose up -d --wait
       - run: npm test
       - run: npm run evaluate
@@ -62,7 +68,9 @@ jobs:
       - name: Compare both separate support service revisions
         run: npm run demo:http
       - name: Observe committed, restored and rolled-back priority updates
-        run: npm run history
+        run: |
+          npm run history
+          npm run replay -- artifacts/priority-history/history.json --out artifacts/replay-priority-history-live
       - name: Replay saved HTTP examples and verify the published comparison
         run: |
           npm run replay -- examples/http-release/working.json --out artifacts/replay-http-working

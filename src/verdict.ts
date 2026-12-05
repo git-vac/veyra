@@ -132,16 +132,21 @@ export function evaluate(trials: readonly TrialEvidence[], version: CaseVersion 
   return evaluated;
 }
 
-export function evaluateCalibratedRun(evidence: readonly TrialEvidence[], control: CalibrationEvidence, version: CaseVersion = fixtureVersion) {
+export function evaluateWithCalibration(evidence: readonly TrialEvidence[], calibrationPassed: boolean, version: CaseVersion = fixtureVersion) {
   const trials = evaluate(evidence, version);
-  const calibration = { ...control, verdict: evaluateCalibration(control) };
-  if (calibration.verdict.status !== 'passed') {
+  if (!calibrationPassed) {
     for (const { verdict } of trials) {
       if (verdict.isolation === 'no-observed-violation') verdict.isolation = 'unknown';
       if (verdict.validity === 'valid') verdict.validity = 'failed-control';
       verdict.reasons.push('Observer calibration did not pass.');
     }
   }
+  return trials;
+}
+
+export function evaluateCalibratedRun(evidence: readonly TrialEvidence[], control: CalibrationEvidence, version: CaseVersion = fixtureVersion) {
+  const calibration = { ...control, verdict: evaluateCalibration(control) };
+  const trials = evaluateWithCalibration(evidence, calibration.verdict.status === 'passed', version);
   return { calibration, trials };
 }
 

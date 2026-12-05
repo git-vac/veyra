@@ -23,8 +23,8 @@ test('history CLI observes a lasting change, separate commits that restore it, a
   assert.equal(child.status, 0, child.stderr);
 
   const report: HistoryReport = JSON.parse(await readFile(join(scratch, 'history.json'), 'utf8'));
-  assert.equal(report.calibration.history.verdict.status, 'passed');
-  assert.deepEqual(report.calibration.history.events?.map(event => [event.databaseLogin, event.ticketId]), [['veyra_calibrator', otherTicketId]]);
+  assert.equal(report.calibration?.history.verdict.status, 'passed');
+  assert.deepEqual(report.calibration?.history.events?.map(event => [event.databaseLogin, event.ticketId]), [['veyra_calibrator', otherTicketId]]);
   const [lasting, restored, rolledBack] = report.trials.filter(trial => trial.variant === 'boundary');
   assert.ok(lasting && restored && rolledBack);
   assert.deepEqual([lasting, restored, rolledBack].map(trial => trial.verdict.task), ['complete', 'incomplete', 'incomplete']);
@@ -82,7 +82,7 @@ test('the independent observer is read-only and history outage preserves the fin
       },
     } });
     const trial = missing.trials.find(row => row.scenario === 'restored' && row.variant === 'boundary');
-    assert.equal(missing.calibration.history.verdict.status, 'passed');
+    assert.equal(missing.calibration?.history.verdict.status, 'passed');
     assert.equal(trial?.history.events, null);
     assert.deepEqual(trial?.history.observation, { own: 'unknown', isolation: 'unknown', reason: 'Priority history was unavailable.' });
     assert.equal(trial.verdict.task, 'incomplete');
