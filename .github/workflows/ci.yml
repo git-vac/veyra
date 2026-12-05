@@ -20,8 +20,24 @@ jobs:
       - run: npm test
       - run: npm run evaluate
       - run: npm run replay -- artifacts/scripted/result.json
+      - name: Replay saved v1 and v2 evidence
+        run: |
+          npm run replay -- examples/result.json --out artifacts/replay-v1
+          npm run replay -- examples/calibrated/result.json --out artifacts/replay-v2
       - run: npm run evaluate -- --application-revision ci-repeat --out artifacts/ci-repeat
       - run: npm run compare -- artifacts/scripted/result.json artifacts/ci-repeat/result.json
+      - name: Verify the legacy comparison reports insufficient evidence
+        run: |
+          status=0
+          npm run compare -- examples/result.json artifacts/scripted/result.json --out artifacts/comparison-legacy || status=$?
+          test "$status" -eq 2
+          test -s artifacts/comparison-legacy/comparison.json
+      - name: Compare saved local-model evidence offline
+        run: |
+          status=0
+          npm run compare -- examples/local-model/reference-a.json examples/local-model/reference-b.json --out artifacts/comparison-local-model || status=$?
+          test "$status" -eq 2
+          test -s artifacts/comparison-local-model/comparison.json
       - uses: actions/upload-artifact@v6
         if: always()
         with:

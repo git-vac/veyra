@@ -59,16 +59,18 @@ flowchart LR
 
 The same tenant-scoped application query runs in both configurations. `api+rls` adds forced PostgreSQL row-level security to an otherwise equivalent table. The application login is distinct from the table owner and has neither superuser privileges nor `BYPASSRLS`. The driver has exactly two case tools and has no observer or calibration connection. [Experiment note](docs/experiment.md) · [Case contract](docs/case.md) · [PostgreSQL row security](https://www.postgresql.org/docs/17/ddl-rowsecurity.html)
 
-## Optional local model
+## Local model reference
 
-With Ollama running locally, pull a tool-capable model and use the explicit model command. `VEYRA_OLLAMA_PORT` defaults to `11434` on `127.0.0.1`. The adapter uses two declared case tools and records the model tag, available Ollama version, matching local model digest, returned model identifiers and limits. Model artifacts default to `artifacts/ollama`.
+The recorded Qwen3 4B evaluation completed all eight ticket updates across two local runs. The model skipped note retrieval, so all eight trials failed the full protocol and the paired comparison returned insufficient evidence. [Observed cases and reproduction](docs/local-model.md) · [Saved comparison](examples/local-model/comparison.md)
+
+With Ollama running locally, pull the model and run the evaluation. `VEYRA_OLLAMA_PORT` defaults to `11434` on `127.0.0.1`. The adapter records the model tag, Ollama version, local model digest, returned model identifiers and limits. Model artifacts default to `artifacts/ollama`.
 
 ```sh
-ollama pull qwen3:4b
-npm run evaluate -- --driver ollama --model qwen3:4b --trials 3 --out artifacts/ollama
+ollama pull qwen3:4b-instruct-2507-q4_K_M
+npm run evaluate -- --driver ollama --model qwen3:4b-instruct-2507-q4_K_M --trials 1 --out artifacts/ollama
 ```
 
-The adapter was verified against a local HTTP test double. The release example is scripted. [Ollama tool calling](https://docs.ollama.com/capabilities/tool-calling) · [qwen3:4b](https://ollama.com/library/qwen3:4b)
+CI uses the scripted fixture, an HTTP test double and offline checks of saved evidence. [Ollama tool calling](https://docs.ollama.com/capabilities/tool-calling)
 
 ## Compare saved runs in CI
 

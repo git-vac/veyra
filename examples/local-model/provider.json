@@ -1,0 +1,15 @@
+{
+  "status": "ready",
+  "model": "qwen3:4b-instruct-2507-q4_K_M",
+  "runtime": "0.40.21",
+  "digest": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0",
+  "tools": true,
+  "cachedBytes": 2497293803,
+  "loaded": {
+    "bytes": 3180247121,
+    "bytesInVram": 3180247121,
+    "contextLength": 4096,
+    "digest": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0"
+  },
+  "issues": []
+}
