@@ -51,6 +51,17 @@ jobs:
           grep -F 'Case versions differ.' artifacts/comparison-case-versions/comparison.md
       - name: Replay recorded note-dependent model evidence offline
         run: npm run replay -- examples/note-dependent-model/result.json --out artifacts/replay-note-dependent-model
+      - name: Compare both separate support service revisions
+        run: npm run demo:http
+      - name: Replay saved HTTP examples and verify the published comparison
+        run: |
+          npm run replay -- examples/http-release/working.json --out artifacts/replay-http-working
+          npm run replay -- examples/http-release/ack-without-write.json --out artifacts/replay-http-candidate
+          npm run replay -- examples/http-release/ollama-working.json --out artifacts/replay-http-model
+          status=0
+          npm run compare -- examples/http-release/working.json examples/http-release/ack-without-write.json --out artifacts/comparison-http-saved || status=$?
+          test "$status" -eq 1
+          cmp examples/http-release/comparison.md artifacts/comparison-http-saved/comparison.md
       - uses: actions/upload-artifact@v6
         if: always()
         with:

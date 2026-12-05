@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { bundledApplication, parseToolRequest, supportApplication } from './application.js';
-import type { ApplicationRevision, FixtureProfile, ToolResult } from './application.js';
+import { bundledApplication } from './application.js';
+import type { ApplicationRevision, FixtureProfile, TrialApplication } from './application.js';
+import { parseToolRequest } from './tools.js';
+import type { ToolResult } from './tools.js';
 import { calibrationPlan, configurations, defineTrialCase, fixtureVersion, noteDependentCase, session } from './case.js';
 import type { CaseVersion, Configuration, Variant } from './case.js';
-import type { ApplicationDatabase, FixtureCalibrator, FixtureLoader, Observer } from './database.js';
+import type { FixtureCalibrator, FixtureLoader, Observer } from './database.js';
 import { limits } from './driver.js';
 import type { Driver } from './driver.js';
 import { coverage, instrumentation, noteDependentInstrumentation } from './evidence.js';
@@ -12,7 +14,7 @@ import { evaluateCalibratedRun, matchesInitialFixture } from './verdict.js';
 
 export interface TrialServices {
   loader: Pick<FixtureLoader, 'load'>;
-  database: ApplicationDatabase;
+  application: TrialApplication;
   observer: Observer;
 }
 
@@ -70,7 +72,7 @@ export async function runTrial(services: TrialServices, driver: Driver, configur
     return trial;
   }
   try {
-    trial.database = await services.database.inspect(configuration);
+    trial.database = await services.application.inspect(configuration);
   } catch {
     trial.issues.push('database-config');
     return trial;
@@ -83,8 +85,8 @@ export async function runTrial(services: TrialServices, driver: Driver, configur
   }
 
   if (matchesInitialFixture(trial.before)) {
-    const application = supportApplication(services.database, configuration, trial.id, session, trialCase, fixtureProfile);
     try {
+      const application = services.application.bind(trial, caseVersion, fixtureProfile);
       trial.response = await driver.run({ request: customerRequest, variant }, {
         async invoke(name, args) {
           if (trial.tools.length >= limits.maxToolCalls) throw new Error('Tool call limit exceeded.');

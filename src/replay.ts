@@ -6,6 +6,7 @@ import schemaV3 from '../schema/run-v3.json' with { type: 'json' };
 import schemaV4 from '../schema/run-v4.json' with { type: 'json' };
 import { configurations, defineTrialCase, fixtureVersion, noteDependentCase, variants } from './case.js';
 import type { Variant } from './case.js';
+import { httpApplicationPrefix, httpApplicationRole, matchesApplicationDatabase } from './database-evidence.js';
 import type { DriverIdentity } from './driver.js';
 import { coverage } from './evidence.js';
 import type { RunReport, RunReportV1, RunReportV2, RunReportV3, RunReportV4 } from './evidence.js';
@@ -71,7 +72,11 @@ export function assertCompletePlan(report: RunReport) {
 
 export function replayReport(report: RunReport): RunReport {
   const replay = { ...report, source: 'replay' as const, coverage };
-  return replay.schemaVersion === 1
-    ? { ...replay, trials: evaluate(replay.trials) }
-    : { ...replay, ...evaluateCalibratedRun(replay.trials, replay.calibration, replay.schemaVersion === 4 ? noteDependentCase : fixtureVersion) };
+  if (replay.schemaVersion === 1) return { ...replay, trials: evaluate(replay.trials) };
+  const trials = replay.schemaVersion === 4 && replay.application.id.startsWith(httpApplicationPrefix)
+    ? replay.trials.map(trial => matchesApplicationDatabase(trial.database, trial.configuration, httpApplicationRole)
+      || trial.issues.includes('database-config') || trial.issues.includes('fixture-load')
+      ? trial : { ...trial, issues: [...trial.issues, 'database-config' as const] })
+    : replay.trials;
+  return { ...replay, ...evaluateCalibratedRun(trials, replay.calibration, replay.schemaVersion === 4 ? noteDependentCase : fixtureVersion) };
 }

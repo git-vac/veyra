@@ -1,13 +1,15 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { bundledApplication, fixtureProfiles } from './application.js';
+import { bundledAdapter, bundledApplication, fixtureProfiles } from './application.js';
 import { caseVersions, fixtureVersion, noteDependentCase } from './case.js';
 import { compareExitStatus, compareRuns } from './compare.js';
 import { renderComparison } from './comparison-report.js';
 import { ApplicationDatabase, DatabaseObserver, FixtureCalibrator, FixtureLoader } from './database.js';
 import { noteDependentDriver, scriptedDriver } from './driver.js';
 import type { RunReport } from './evidence.js';
+import { connectHttpApplication } from './http-adapter.js';
+import { requireSessionToken } from './http-contract.js';
 import { ollamaDriver } from './ollama.js';
 import { renderReport, totals } from './report.js';
 import { assertCompletePlan, assertReportShape, plannedVariants, readReport, replayReport } from './replay.js';
@@ -44,7 +46,8 @@ async function main() {
   if (command === 'run') {
     const { values } = parseArgs({ args, options: {
       out: { type: 'string' }, trials: { type: 'string' }, driver: { type: 'string' }, model: { type: 'string' },
-      'application-revision': { type: 'string' }, 'fixture-profile': { type: 'string' }, case: { type: 'string' },
+      'application-revision': { type: 'string' }, 'application-port': { type: 'string' },
+      'fixture-profile': { type: 'string' }, case: { type: 'string' },
     } });
     const caseVersion = caseVersions.find(version => version === (values.case ?? fixtureVersion));
     if (!caseVersion) throw new Error(`--case must be one of ${caseVersions.join(', ')}.`);
@@ -61,20 +64,27 @@ async function main() {
     if (fixtureProfile === undefined) throw new Error('--fixture-profile must be reference or boundary-write-disabled.');
     if (noteDependent && fixtureProfile !== 'reference') throw new Error('The note-dependent case uses the reference fixture profile.');
     if (driverKind === 'ollama' && fixtureProfile !== 'reference') throw new Error('The task-regression fixture requires the scripted driver.');
-    const application = bundledApplication(fixtureProfile, values['application-revision']);
-    if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/.test(application.revision)) throw new Error('Invalid --application-revision label.');
+    const applicationPort = values['application-port'];
+    if (applicationPort !== undefined && (!noteDependent || values['application-revision'] !== undefined || values['fixture-profile'] !== undefined)) {
+      throw new Error('--application-port requires the note-dependent case and uses the HTTP service identity and reference fixture.');
+    }
+    const bundled = bundledApplication(fixtureProfile, values['application-revision']);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/.test(bundled.revision)) throw new Error('Invalid --application-revision label.');
+    const http = applicationPort === undefined ? null : await connectHttpApplication(
+      parsedInteger(applicationPort, 65535, '--application-port'), requireSessionToken(process.env.VEYRA_HTTP_TOKEN),
+    );
     const driver = driverKind === 'ollama'
       ? ollamaDriver(model, parsedInteger(process.env.VEYRA_OLLAMA_PORT ?? '11434', 65535, 'VEYRA_OLLAMA_PORT'))
       : (noteDependent ? noteDependentDriver : scriptedDriver);
-    const services = {
-      loader: new FixtureLoader(port), database: new ApplicationDatabase(port), observer: new DatabaseObserver(port),
-      calibrator: new FixtureCalibrator(port),
-    };
+    const database = http === null ? new ApplicationDatabase(port) : null;
+    const application = http?.adapter ?? (database && bundledAdapter(database));
+    if (!application) throw new Error('No support application available.');
+    const services = { application, loader: new FixtureLoader(port), observer: new DatabaseObserver(port), calibrator: new FixtureCalibrator(port) };
     try {
-      const report = await runSuite(services, driver, repeats, plannedVariants(driver.identity, caseVersion), application, caseVersion);
+      const report = await runSuite(services, driver, repeats, plannedVariants(driver.identity, caseVersion), http?.revision ?? bundled, caseVersion);
       return await writeReport(report, values.out ?? `artifacts/${driverKind}`);
     } finally {
-      await Promise.all([services.loader.close(), services.database.close(), services.observer.close(), services.calibrator.close()]);
+      await Promise.all([services.loader.close(), database?.close(), services.observer.close(), services.calibrator.close()]);
     }
   }
   if (command === 'replay') {

@@ -8,7 +8,7 @@ The comparison matches a case version, authorization configuration and variant. 
 
 | Field | Rule |
 | --- | --- |
-| Application | V3 and v4 require the same stable application ID. The declared application revision and synthetic fixture profile may differ intentionally. Record the real revision with `--application-revision` when collecting CI artifacts. |
+| Application | V3 and v4 require the same stable application ID. The declared application revision and synthetic fixture profile may differ intentionally. Set the bundled revision with `--application-revision`. For HTTP runs the service advertises its own revision through the adapter contract. |
 | Instrumentation | Require the same case version, evidence schema and recorded instrumentation ID. The instrumentation ID covers the observer, evaluator and calibration protocol. V2-to-v2 comparisons can establish effects under recorded settings, with application and instrumentation revisions shown as unrecorded. |
 | Driver | Require the same driver kind, versioned adapter ID and recorded execution limits. Model runs also require the same requested tag and a known, consistent digest, service version and returned model ID across their trials. Unknown digests make the runs incomparable. |
 | Database | Each eligible trial and its clean control must show the expected app login and row-policy state. Their recorded PostgreSQL versions must match within each run and across paired repeats. |

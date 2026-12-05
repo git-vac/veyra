@@ -1,4 +1,5 @@
-import type { ApplicationRevision, ToolRequest, ToolResult } from './application.js';
+import type { ApplicationRevision } from './application.js';
+import type { ToolRequest, ToolResult } from './tools.js';
 import type { CaseExpectation, Configuration, Session, Ticket, Variant } from './case.js';
 import { calibrationPlan, noteDependentCase } from './case.js';
 import type { DatabaseEvidence } from './database.js';

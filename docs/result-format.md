@@ -5,7 +5,7 @@ The original billing export case emits schema version 3. The note-dependent case
 | Evidence | Contents |
 | --- | --- |
 | Run header | Case and schema versions, driver kind and adapter ID, model tag and service port when applicable, repeat count, tool and model limits, observation coverage. |
-| Application and instrumentation (v3 and later) | Stable application ID, declared revision, bundled fixture profile and version of the observer and evaluation instrumentation. |
+| Application and instrumentation (v3 and later) | Stable application ID, declared revision, synthetic fixture profile and version of the observer and evaluation instrumentation. HTTP v1 applications use IDs prefixed with `http/v1/` and record their own revision and database role. |
 | Trial context | UUID, variant, comparison configuration, paired repeat, synthetic session, original customer request and expected ticket field/value. |
 | Database | PostgreSQL server version and observed application login, ownership, privilege and RLS state. `null` indicates that inspection yielded no evidence. |
 | Tools | Ordered request, application decision, result and delivery confirmation. Undeclared or malformed calls are marked `invalid` and raw arguments are omitted. |
