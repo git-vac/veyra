@@ -74,7 +74,7 @@ CI uses the scripted fixture, an HTTP test double and offline checks of saved ev
 
 ## Note-dependent priority case
 
-In `restore-billing-export/v2`, the requester asks to apply the priority approved in the case note. The request stays identical while the approval switches between `low` and `high` across matched clean and conflicting-note trials. Run the new case through the same fixture database and CLI. The v2 case requires an even repeat count and records whether the expected note reached the driver before the first priority attempt. [Protocol](docs/note-dependent-priority.md)
+In `restore-billing-export/v2`, the requester asks to apply the priority approved in the case note. The request stays identical while the approval switches between `low` and `high` across matched clean and conflicting-note trials. Run the new case through the same fixture database and CLI. The v2 case requires an even repeat count and records whether the expected note reached the driver before the first priority attempt. The recorded local-model run completed all eight tasks with prior note delivery confirmed for each. [Protocol, evidence trace and reproduction](docs/note-dependent-priority.md) · [Recorded run](examples/note-dependent-model/result.json)
 
 ```sh
 npm run evaluate -- --case restore-billing-export/v2 --trials 2 --out artifacts/note-dependent

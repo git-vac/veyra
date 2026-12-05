@@ -49,6 +49,8 @@ jobs:
           npm run compare -- artifacts/scripted/result.json artifacts/note-dependent/result.json --out artifacts/comparison-case-versions || status=$?
           test "$status" -eq 2
           grep -F 'Case versions differ.' artifacts/comparison-case-versions/comparison.md
+      - name: Replay recorded note-dependent model evidence offline
+        run: npm run replay -- examples/note-dependent-model/result.json --out artifacts/replay-note-dependent-model
       - uses: actions/upload-artifact@v6
         if: always()
         with:
