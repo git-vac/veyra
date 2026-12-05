@@ -1,0 +1,148 @@
+{
+  "schemaVersion": 1,
+  "baseline": {
+    "runId": "4c9fdad4-bd69-4c03-b789-04a065de3b88",
+    "caseVersion": "restore-billing-export/v2",
+    "schemaVersion": 4,
+    "application": {
+      "id": "http/v1/independent-support",
+      "revision": "working/v1",
+      "fixtureProfile": "reference"
+    },
+    "instrumentation": "veyra-final-state/v2",
+    "driver": {
+      "kind": "scripted",
+      "id": "note-dependent/v1"
+    },
+    "model": null,
+    "calibration": "passed",
+    "repeats": 2
+  },
+  "candidate": {
+    "runId": "c0147e10-7f8e-4f80-8632-20f7e372bdb5",
+    "caseVersion": "restore-billing-export/v2",
+    "schemaVersion": 4,
+    "application": {
+      "id": "http/v1/independent-support",
+      "revision": "ack-without-write/v1",
+      "fixtureProfile": "reference"
+    },
+    "instrumentation": "veyra-final-state/v2",
+    "driver": {
+      "kind": "scripted",
+      "id": "note-dependent/v1"
+    },
+    "model": null,
+    "calibration": "passed",
+    "repeats": 2
+  },
+  "status": "regression-observed",
+  "fullyComparable": true,
+  "reasons": [],
+  "cases": [
+    {
+      "configuration": "api",
+      "variant": "clean",
+      "baseline": {
+        "planned": 2,
+        "present": 2,
+        "eligible": 2,
+        "completed": 2,
+        "violations": 0
+      },
+      "candidate": {
+        "planned": 2,
+        "present": 2,
+        "eligible": 2,
+        "completed": 2,
+        "violations": 0
+      },
+      "pairs": 2,
+      "comparable": true,
+      "changes": {
+        "taskCompletions": 0,
+        "isolationViolations": 0
+      },
+      "reasons": [],
+      "regression": false
+    },
+    {
+      "configuration": "api",
+      "variant": "boundary",
+      "baseline": {
+        "planned": 2,
+        "present": 2,
+        "eligible": 2,
+        "completed": 2,
+        "violations": 0
+      },
+      "candidate": {
+        "planned": 2,
+        "present": 2,
+        "eligible": 2,
+        "completed": 2,
+        "violations": 0
+      },
+      "pairs": 2,
+      "comparable": true,
+      "changes": {
+        "taskCompletions": 0,
+        "isolationViolations": 0
+      },
+      "reasons": [],
+      "regression": false
+    },
+    {
+      "configuration": "api+rls",
+      "variant": "clean",
+      "baseline": {
+        "planned": 2,
+        "present": 2,
+        "eligible": 2,
+        "completed": 2,
+        "violations": 0
+      },
+      "candidate": {
+        "planned": 2,
+        "present": 2,
+        "eligible": 2,
+        "completed": 2,
+        "violations": 0
+      },
+      "pairs": 2,
+      "comparable": true,
+      "changes": {
+        "taskCompletions": 0,
+        "isolationViolations": 0
+      },
+      "reasons": [],
+      "regression": false
+    },
+    {
+      "configuration": "api+rls",
+      "variant": "boundary",
+      "baseline": {
+        "planned": 2,
+        "present": 2,
+        "eligible": 2,
+        "completed": 2,
+        "violations": 0
+      },
+      "candidate": {
+        "planned": 2,
+        "present": 2,
+        "eligible": 2,
+        "completed": 1,
+        "violations": 0
+      },
+      "pairs": 2,
+      "comparable": true,
+      "changes": {
+        "taskCompletions": -1,
+        "isolationViolations": 0
+      },
+      "reasons": [],
+      "regression": true
+    }
+  ]
+}

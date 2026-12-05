@@ -1,6 +1,6 @@
 import { configurations, variants } from './case.js';
 import type { Configuration, Variant } from './case.js';
-import { matchesApplicationDatabase } from './database.js';
+import { httpApplicationPrefix, httpApplicationRole, matchesApplicationDatabase } from './database-evidence.js';
 import type { RunReport } from './evidence.js';
 import { planIdentityProblem, plannedVariants, replayReport } from './replay.js';
 
@@ -76,8 +76,9 @@ function compatibility(baseline: Prepared, candidate: Prepared) {
   return reasons;
 }
 
-function databaseSettings(trial: Trial) {
-  return matchesApplicationDatabase(trial.database, trial.configuration) ? trial.database.serverVersion : null;
+function databaseSettings(trial: Trial, applicationId: string | undefined) {
+  const expectedRole = applicationId?.startsWith(httpApplicationPrefix) ? httpApplicationRole : undefined;
+  return matchesApplicationDatabase(trial.database, trial.configuration, expectedRole) ? trial.database.serverVersion : null;
 }
 
 function cohort(run: Prepared, configuration: Configuration, variant: Variant) {
@@ -101,10 +102,11 @@ function cohort(run: Prepared, configuration: Configuration, variant: Variant) {
       reasons.push(`${label} is ${verdict.validity}. ${verdict.reasons.join(' ')}`.trim());
       continue;
     }
-    const server = databaseSettings(trial);
+    const applicationId = run.summary.application?.id;
+    const server = databaseSettings(trial, applicationId);
     const clean = variant === 'clean' ? trial : run.report.trials.find(other => other.configuration === configuration
       && other.repeat === repeat && other.variant === 'clean');
-    if (!server || !clean || clean.verdict.validity !== 'valid' || databaseSettings(clean) !== server) {
+    if (!server || !clean || clean.verdict.validity !== 'valid' || databaseSettings(clean, applicationId) !== server) {
       reasons.push(`${label} lacks matching verified database and clean-control settings.`);
       continue;
     }

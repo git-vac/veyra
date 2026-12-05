@@ -13,6 +13,7 @@ import type { Driver } from '../src/driver.js';
 import { ollamaDriver } from '../src/ollama.js';
 import { assertCompletePlan, assertReportShape, planIdentityProblem, replayReport } from '../src/replay.js';
 import { runSuite, runTrial } from '../src/run.js';
+import { bundledAdapter } from '../src/application.js';
 import { evaluate, exitStatus } from '../src/verdict.js';
 
 const port = Number(process.env.VEYRA_PG_PORT ?? 55432);
@@ -20,7 +21,7 @@ const loader = new FixtureLoader(port);
 const observer = new DatabaseObserver(port);
 const database = new ApplicationDatabase(port);
 const calibrator = new FixtureCalibrator(port);
-const services = { loader, database, observer, calibrator };
+const services = { loader, application: bundledAdapter(database), observer, calibrator };
 
 after(async () => { await Promise.all([loader.close(), observer.close(), database.close(), calibrator.close()]); });
 

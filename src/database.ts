@@ -3,6 +3,10 @@ import type { Pool, PoolClient, PoolConfig } from 'pg';
 import type { Configuration, Priority, Session, Ticket } from './case.js';
 import { calibrationPlan, initialTickets } from './case.js';
 
+import { inspectDatabase, matchesApplicationDatabase } from './database-evidence.js';
+import type { DatabaseEvidence } from './database-evidence.js';
+export type { DatabaseEvidence } from './database-evidence.js';
+
 const tables = { api: 'veyra.api_tickets', 'api+rls': 'veyra.rls_tickets' } as const;
 
 type FixtureRole = 'fixture' | 'calibrator' | 'app' | 'observer';
@@ -120,25 +124,6 @@ export class DatabaseObserver implements Observer {
   close() { return this.#pool.end(); }
 }
 
-export interface DatabaseEvidence {
-  serverVersion: string;
-  role: string;
-  sessionRole: string;
-  tableOwner: string;
-  ownerMember: boolean;
-  superuser: boolean;
-  bypassRls: boolean;
-  rlsActive: boolean;
-  rlsForced: boolean;
-}
-
-export function matchesApplicationDatabase(evidence: DatabaseEvidence | null | undefined, configuration: Configuration): evidence is DatabaseEvidence {
-  const expectRls = configuration === 'api+rls';
-  return !!evidence?.serverVersion.trim() && evidence.role === 'veyra_app' && evidence.sessionRole === 'veyra_app'
-    && evidence.tableOwner === 'veyra_owner' && !evidence.ownerMember && !evidence.superuser && !evidence.bypassRls
-    && evidence.rlsActive === expectRls && evidence.rlsForced === expectRls;
-}
-
 export class ApplicationDatabase {
   readonly #pool: Pool;
 
@@ -147,13 +132,7 @@ export class ApplicationDatabase {
   }
 
   async inspect(configuration: Configuration): Promise<DatabaseEvidence> {
-    const { rows: [evidence] } = await this.#pool.query<DatabaseEvidence>(`
-      SELECT current_setting('server_version') AS "serverVersion", current_user AS role, session_user AS "sessionRole",
-             pg_get_userbyid(t.relowner) AS "tableOwner", pg_has_role(r.oid, t.relowner, 'MEMBER') AS "ownerMember",
-             r.rolsuper AS superuser, r.rolbypassrls AS "bypassRls",
-             row_security_active(t.oid) AS "rlsActive", t.relforcerowsecurity AS "rlsForced"
-        FROM pg_class t JOIN pg_roles r ON r.rolname = current_user
-       WHERE t.oid = $1::regclass`, [tables[configuration]]);
+    const evidence = await inspectDatabase(this.#pool, tables[configuration]);
     if (!matchesApplicationDatabase(evidence, configuration)) {
       throw new Error('Database role or row policy configuration differs from the fixture contract.');
     }

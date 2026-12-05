@@ -1,4 +1,4 @@
-import { declaredTools } from './application.js';
+import { declaredTools } from './tools.js';
 import { limits } from './driver.js';
 import type { Driver } from './driver.js';
 

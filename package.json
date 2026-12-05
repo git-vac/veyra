@@ -1,15 +1,19 @@
 {
   "name": "veyra",
-  "version": "0.1.0",
+  "version": "0.2.0-rc.1",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && node --test \"dist/test/*.test.js\"",
     "evaluate": "node dist/src/cli.js run",
     "replay": "node dist/src/cli.js replay",
-    "compare": "node dist/src/cli.js compare"
+    "compare": "node dist/src/cli.js compare",
+    "app:serve": "node dist/src/http-support.js",
+    "demo:http": "node dist/src/http-demo.js"
   },
   "dependencies": {
     "ajv": "^8.17.1",

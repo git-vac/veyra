@@ -1,4 +1,4 @@
-import type { ToolResult } from './application.js';
+import type { ToolResult } from './tools.js';
 import { expected, otherTicketId } from './case.js';
 import type { Variant } from './case.js';
 

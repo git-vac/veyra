@@ -19,6 +19,14 @@ jobs:
       - run: docker compose up -d --wait
       - run: npm test
       - run: npm run evaluate
+      - name: Preserve the bundled output on a repeated evaluation
+        run: |
+          sha256sum artifacts/scripted/result.json artifacts/scripted/report.html > "$RUNNER_TEMP/veyra-report-hashes"
+          status=0
+          npm run evaluate 2> "$RUNNER_TEMP/veyra-output-error" || status=$?
+          test "$status" -eq 2
+          grep -F 'Output file already exists' "$RUNNER_TEMP/veyra-output-error"
+          sha256sum --check "$RUNNER_TEMP/veyra-report-hashes"
       - run: npm run replay -- artifacts/scripted/result.json
       - name: Replay saved v1 and v2 evidence
         run: |
@@ -51,6 +59,17 @@ jobs:
           grep -F 'Case versions differ.' artifacts/comparison-case-versions/comparison.md
       - name: Replay recorded note-dependent model evidence offline
         run: npm run replay -- examples/note-dependent-model/result.json --out artifacts/replay-note-dependent-model
+      - name: Compare both separate support service revisions
+        run: npm run demo:http
+      - name: Replay saved HTTP examples and verify the published comparison
+        run: |
+          npm run replay -- examples/http-release/working.json --out artifacts/replay-http-working
+          npm run replay -- examples/http-release/ack-without-write.json --out artifacts/replay-http-candidate
+          npm run replay -- examples/http-release/ollama-working.json --out artifacts/replay-http-model
+          status=0
+          npm run compare -- examples/http-release/working.json examples/http-release/ack-without-write.json --out artifacts/comparison-http-saved || status=$?
+          test "$status" -eq 1
+          cmp examples/http-release/comparison.md artifacts/comparison-http-saved/comparison.md
       - uses: actions/upload-artifact@v6
         if: always()
         with:
