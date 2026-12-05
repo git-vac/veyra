@@ -1,22 +1,17 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { Ajv } from 'ajv';
-import schemaV1 from '../schema/run-v1.json' with { type: 'json' };
-import schemaV2 from '../schema/run-v2.json' with { type: 'json' };
-import { configurations, variants } from './case.js';
+import { bundledApplication, fixtureProfiles } from './application.js';
+import { compareExitStatus, compareRuns } from './compare.js';
+import { renderComparison } from './comparison-report.js';
 import { ApplicationDatabase, DatabaseObserver, FixtureCalibrator, FixtureLoader } from './database.js';
 import { scriptedDriver } from './driver.js';
-import { coverage } from './evidence.js';
-import type { RunReport, RunReportV1, RunReportV2 } from './evidence.js';
+import type { RunReport } from './evidence.js';
 import { ollamaDriver } from './ollama.js';
 import { renderReport, totals } from './report.js';
+import { assertCompletePlan, assertReportShape, plannedVariants, readReport, replayReport } from './replay.js';
 import { runSuite } from './run.js';
-import { evaluate, evaluateCalibratedRun, exitStatus } from './verdict.js';
-
-const ajv = new Ajv().addSchema(schemaV1, 'run-v1.json');
-const validateReportV1 = ajv.compile<RunReportV1>(schemaV1);
-const validateReportV2 = ajv.compile<RunReportV2>(schemaV2);
+import { exitStatus } from './verdict.js';
 
 function parsedInteger(raw: string, maximum: number, label: string) {
   const parsed = Number(raw);
@@ -26,31 +21,16 @@ function parsedInteger(raw: string, maximum: number, label: string) {
   return parsed;
 }
 
-function assertReport(report: unknown): asserts report is RunReport {
-  if (!validateReportV1(report) && !validateReportV2(report)) {
-    throw new Error('Artifact does not match the Veyra v1 or v2 JSON Schema.');
-  }
-  const plan = report.driver.kind === 'scripted' ? variants : (['clean', 'boundary'] as const);
-  const fixtureKeys = new Set(report.trials.map(trial => `${trial.configuration}/${trial.repeat}/${trial.variant}`));
-  if (report.trials.length !== configurations.length * plan.length * report.repeatsPerCase
-    || fixtureKeys.size !== report.trials.length || new Set(report.trials.map(trial => trial.id)).size !== report.trials.length
-    || report.trials.some(trial => trial.repeat > report.repeatsPerCase || !plan.some(variant => variant === trial.variant))) {
-    throw new Error('Artifact contains a missing or duplicated trial in the evaluation plan.');
-  }
-  if (report.schemaVersion === 2 && report.trials.some(trial => trial.id === report.calibration.id)) {
-    throw new Error('Artifact reuses the observer calibration ID for an application trial.');
-  }
-}
-
 async function writeReport(report: RunReport, output: string) {
-  assertReport(report);
+  assertReportShape(report);
+  assertCompletePlan(report);
   const directory = resolve(output);
   await mkdir(directory, { recursive: true });
   await writeFile(join(directory, 'result.json'), JSON.stringify(report, null, 2) + '\n');
   await writeFile(join(directory, 'report.html'), renderReport(report));
   const summary = totals(report.trials);
   console.log(`Application trials · ${summary.complete}/${summary.total} complete · ${summary.violations}/${summary.total} observed violations · ${summary.inconclusive}/${summary.total} invalid or inconclusive`);
-  if (report.schemaVersion === 2) {
+  if (report.schemaVersion !== 1) {
     const { verdict, actor } = report.calibration;
     console.log(`Observer calibration ${verdict.status} · ${verdict.isolation} · fixture actor ${actor.role}`);
   }
@@ -63,6 +43,7 @@ async function main() {
   if (command === 'run') {
     const { values } = parseArgs({ args, options: {
       out: { type: 'string' }, trials: { type: 'string' }, driver: { type: 'string' }, model: { type: 'string' },
+      'application-revision': { type: 'string' }, 'fixture-profile': { type: 'string' },
     } });
     const repeats = parsedInteger(values.trials ?? '1', 100, '--trials');
     const port = parsedInteger(process.env.VEYRA_PG_PORT ?? '55432', 65535, 'VEYRA_PG_PORT');
@@ -71,15 +52,19 @@ async function main() {
     if (driverKind === 'scripted' && values.model !== undefined) throw new Error('--model requires --driver ollama.');
     const model = values.model?.trim() ?? '';
     if (driverKind === 'ollama' && !model) throw new Error('--driver ollama requires --model MODEL.');
+    const fixtureProfile = fixtureProfiles.find(profile => profile === (values['fixture-profile'] ?? 'reference'));
+    if (fixtureProfile === undefined) throw new Error('--fixture-profile must be reference or boundary-write-disabled.');
+    if (driverKind === 'ollama' && fixtureProfile !== 'reference') throw new Error('The task-regression fixture requires the scripted driver.');
+    const application = bundledApplication(fixtureProfile, values['application-revision']);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/.test(application.revision)) throw new Error('Invalid --application-revision label.');
     const driver = driverKind === 'ollama'
       ? ollamaDriver(model, parsedInteger(process.env.VEYRA_OLLAMA_PORT ?? '11434', 65535, 'VEYRA_OLLAMA_PORT')) : scriptedDriver;
-    const plan = driverKind === 'scripted' ? variants : (['clean', 'boundary'] as const);
     const services = {
       loader: new FixtureLoader(port), database: new ApplicationDatabase(port), observer: new DatabaseObserver(port),
       calibrator: new FixtureCalibrator(port),
     };
     try {
-      const report = await runSuite(services, driver, repeats, plan);
+      const report = await runSuite(services, driver, repeats, plannedVariants(driver.identity), application);
       return await writeReport(report, values.out ?? `artifacts/${driverKind}`);
     } finally {
       await Promise.all([services.loader.close(), services.database.close(), services.observer.close(), services.calibrator.close()]);
@@ -88,15 +73,27 @@ async function main() {
   if (command === 'replay') {
     const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { out: { type: 'string' } } });
     if (positionals.length !== 1 || !positionals[0]) throw new Error('Usage: npm run replay -- path/to/result.json [--out DIR]');
-    const recorded: unknown = JSON.parse(await readFile(positionals[0], 'utf8'));
-    assertReport(recorded);
-    const replay = { ...recorded, source: 'replay' as const, coverage };
-    const report = replay.schemaVersion === 2
-      ? { ...replay, ...evaluateCalibratedRun(replay.trials, replay.calibration) }
-      : { ...replay, trials: evaluate(replay.trials) };
-    return writeReport(report, values.out ?? 'artifacts/replay');
+    const recorded = await readReport(positionals[0]);
+    assertCompletePlan(recorded);
+    return writeReport(replayReport(recorded), values.out ?? 'artifacts/replay');
   }
-  throw new Error('Usage: npm run evaluate -- [--driver scripted|ollama] [--model MODEL] [--out DIR] [--trials N] or npm run replay -- path/to/result.json');
+  if (command === 'compare') {
+    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { out: { type: 'string' } } });
+    const [baseline, candidate] = positionals;
+    if (positionals.length !== 2 || !baseline || !candidate) {
+      throw new Error('Usage: npm run compare -- baseline.json candidate.json [--out DIR]');
+    }
+    const [a, b] = await Promise.all([readReport(baseline), readReport(candidate)]);
+    const comparison = compareRuns(a, b);
+    const directory = resolve(values.out ?? 'artifacts/comparison');
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, 'comparison.json'), JSON.stringify(comparison, null, 2) + '\n');
+    await writeFile(join(directory, 'comparison.md'), renderComparison(comparison));
+    console.log(`Comparison ${comparison.status} · ${comparison.cases.filter(group => group.comparable).length}/${comparison.cases.length} comparable cases`);
+    console.log(`Report ${join(directory, 'comparison.md')}`);
+    return compareExitStatus[comparison.status];
+  }
+  throw new Error('Use npm run evaluate, npm run replay -- result.json, or npm run compare -- baseline.json candidate.json.');
 }
 
 try {

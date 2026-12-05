@@ -20,6 +20,8 @@ jobs:
       - run: npm test
       - run: npm run evaluate
       - run: npm run replay -- artifacts/scripted/result.json
+      - run: npm run evaluate -- --application-revision ci-repeat --out artifacts/ci-repeat
+      - run: npm run compare -- artifacts/scripted/result.json artifacts/ci-repeat/result.json
       - uses: actions/upload-artifact@v6
         if: always()
         with:
