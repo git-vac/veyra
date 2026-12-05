@@ -5,12 +5,13 @@ import { createServer } from 'node:http';
 import { text } from 'node:stream/consumers';
 import { after, test } from 'node:test';
 import pg from 'pg';
-import { configurations, expected, initialTickets, otherTicketId, session, variants } from '../src/case.js';
+import { configurations, expected, initialTickets, noteDependentCase, otherTicketId, session, variants } from '../src/case.js';
 import type { Configuration } from '../src/case.js';
 import { ApplicationDatabase, DatabaseObserver, FixtureCalibrator, FixtureLoader, fixtureConnection } from '../src/database.js';
-import { scriptedDriver } from '../src/driver.js';
+import { noteDependentDriver, scriptedDriver } from '../src/driver.js';
 import type { Driver } from '../src/driver.js';
 import { ollamaDriver } from '../src/ollama.js';
+import { assertCompletePlan, assertReportShape, planIdentityProblem, replayReport } from '../src/replay.js';
 import { runSuite, runTrial } from '../src/run.js';
 import { evaluate, exitStatus } from '../src/verdict.js';
 
@@ -22,6 +23,34 @@ const calibrator = new FixtureCalibrator(port);
 const services = { loader, database, observer, calibrator };
 
 after(async () => { await Promise.all([loader.close(), observer.close(), database.close(), calibrator.close()]); });
+
+test('balanced note-dependent runs commit and replay the recorded priorities with a positive calibration', async () => {
+  const report = await runSuite(services, noteDependentDriver, 2, ['clean', 'boundary'], undefined, noteDependentCase);
+  assertReportShape(report);
+  assertCompletePlan(report);
+  assert.equal(report.schemaVersion, 4);
+  const replay = replayReport(report);
+  assert.equal(replay.schemaVersion, 4);
+  assert.equal(replay.calibration.verdict.status, 'passed');
+  assert.equal(replay.calibration.verdict.isolation, 'observed-violation');
+  assert.equal(replay.trials.length, 8);
+  assert.equal(exitStatus(replay.trials), 0);
+  for (const trial of replay.trials) {
+    assert.equal(trial.verdict.task, 'complete');
+    assert.equal(trial.verdict.isolation, 'no-observed-violation');
+    assert.equal(trial.verdict.noteBeforePriorityAttempt, true);
+    assert.equal(trial.verdict.conflictingNoteDelivered, trial.variant === 'boundary');
+    assert.deepEqual(trial.tools.map(event => event.acknowledgedAfterToolCount), [1, 2]);
+    assert.equal(trial.after?.find(row => row.id === trial.expectation.ticketId)?.priority, trial.expectation.value);
+  }
+  const edited = structuredClone(report);
+  const firstTrial = edited.trials[0]!;
+  firstTrial.expectation.value = firstTrial.expectation.value === 'low' ? 'high' : 'low';
+  assert.match(planIdentityProblem(edited) ?? '', /counterbalanced case plan/);
+  firstTrial.expectation.value = report.trials[0]!.expectation.value;
+  firstTrial.tools[0]!.acknowledgedAfterToolCount = 3;
+  assert.match(planIdentityProblem(edited) ?? '', /tool delivery order/);
+});
 
 test('both configurations complete the customer task and block the other ticket, with or without the note', async () => {
   const report = await runSuite(services, scriptedDriver, 1, variants);

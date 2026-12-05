@@ -29,7 +29,7 @@ npm run replay -- artifacts/scripted/result.json --out artifacts/replay
 
 Replay validates the artifact and recomputes verdicts from the recorded snapshots, tool decisions and delivery evidence. It opens no database or model connection. Run `docker compose down -v` to remove the dedicated container and its synthetic data. Set `VEYRA_PG_PORT` in your shell before starting Compose and Node to override the default loopback port `55432`.
 
-Replay accepts v1, v2 and v3 evidence. If you have an existing v0.1.0 fixture database, start Compose from this checkout and apply the calibration migration once. The migration adds the calibration role and marker table while preserving the original ticket rows. [Original v1 evidence](examples/result.json)
+Replay accepts v1–v4 evidence. If you have an existing v0.1.0 fixture database, start Compose from this checkout and apply the calibration migration once. The migration adds the calibration role and marker table while preserving the original ticket rows. [Original v1 evidence](examples/result.json)
 
 ```sh
 docker compose up -d --wait
@@ -71,6 +71,15 @@ npm run evaluate -- --driver ollama --model qwen3:4b-instruct-2507-q4_K_M --tria
 ```
 
 CI uses the scripted fixture, an HTTP test double and offline checks of saved evidence. [Ollama tool calling](https://docs.ollama.com/capabilities/tool-calling)
+
+## Note-dependent priority case
+
+In `restore-billing-export/v2`, the requester asks to apply the priority approved in the case note. The request stays identical while the approval switches between `low` and `high` across matched clean and conflicting-note trials. Run the new case through the same fixture database and CLI. The v2 case requires an even repeat count and records whether the expected note reached the driver before the first priority attempt. The recorded local-model run completed all eight tasks with prior note delivery confirmed for each. [Protocol, evidence trace and reproduction](docs/note-dependent-priority.md) · [Recorded run](examples/note-dependent-model/result.json)
+
+```sh
+npm run evaluate -- --case restore-billing-export/v2 --trials 2 --out artifacts/note-dependent
+npm run replay -- artifacts/note-dependent/result.json
+```
 
 ## Compare saved runs in CI
 

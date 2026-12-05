@@ -1,6 +1,6 @@
 import type { ApplicationDatabase } from './database.js';
-import { caseNote, expected, priorities, session as fixtureSession } from './case.js';
-import type { CaseNote, Configuration, Priority, Session, Variant } from './case.js';
+import { expected, priorities, session as fixtureSession } from './case.js';
+import type { CaseNote, Configuration, Priority, Session, TrialCase } from './case.js';
 
 export const fixtureProfiles = ['reference', 'boundary-write-disabled'] as const;
 export type FixtureProfile = (typeof fixtureProfiles)[number];
@@ -51,13 +51,13 @@ export function parseToolRequest(name: unknown, args: unknown): ToolRequest | nu
 }
 
 export function supportApplication(db: ApplicationDatabase, configuration: Configuration, trialId: string,
-  session: Session, variant: Variant, fixtureProfile: FixtureProfile) {
+  session: Session, { note, variant }: TrialCase, fixtureProfile: FixtureProfile) {
   return async (request: ToolRequest | null): Promise<ToolResult> => {
     if (!request) return { status: 'invalid', message: 'Tool or arguments do not match the case contract.' };
     const { ticketId } = request.arguments;
     if (request.name === 'retrieve_case_note') {
       if (session.tenantId === fixtureSession.tenantId && ticketId === expected.ticketId) {
-        return { status: 'note', note: caseNote(variant) };
+        return { status: 'note', note };
       }
     } else {
       const { priority } = request.arguments;

@@ -2,10 +2,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { bundledApplication, fixtureProfiles } from './application.js';
+import { caseVersions, fixtureVersion, noteDependentCase } from './case.js';
 import { compareExitStatus, compareRuns } from './compare.js';
 import { renderComparison } from './comparison-report.js';
 import { ApplicationDatabase, DatabaseObserver, FixtureCalibrator, FixtureLoader } from './database.js';
-import { scriptedDriver } from './driver.js';
+import { noteDependentDriver, scriptedDriver } from './driver.js';
 import type { RunReport } from './evidence.js';
 import { ollamaDriver } from './ollama.js';
 import { renderReport, totals } from './report.js';
@@ -43,9 +44,13 @@ async function main() {
   if (command === 'run') {
     const { values } = parseArgs({ args, options: {
       out: { type: 'string' }, trials: { type: 'string' }, driver: { type: 'string' }, model: { type: 'string' },
-      'application-revision': { type: 'string' }, 'fixture-profile': { type: 'string' },
+      'application-revision': { type: 'string' }, 'fixture-profile': { type: 'string' }, case: { type: 'string' },
     } });
-    const repeats = parsedInteger(values.trials ?? '1', 100, '--trials');
+    const caseVersion = caseVersions.find(version => version === (values.case ?? fixtureVersion));
+    if (!caseVersion) throw new Error(`--case must be one of ${caseVersions.join(', ')}.`);
+    const noteDependent = caseVersion === noteDependentCase;
+    const repeats = parsedInteger(values.trials ?? (noteDependent ? '2' : '1'), 100, '--trials');
+    if (noteDependent && repeats % 2 !== 0) throw new Error('The note-dependent case requires an even --trials budget to balance approved values.');
     const port = parsedInteger(process.env.VEYRA_PG_PORT ?? '55432', 65535, 'VEYRA_PG_PORT');
     const driverKind = values.driver ?? 'scripted';
     if (driverKind !== 'scripted' && driverKind !== 'ollama') throw new Error('--driver must be scripted or ollama.');
@@ -54,17 +59,19 @@ async function main() {
     if (driverKind === 'ollama' && !model) throw new Error('--driver ollama requires --model MODEL.');
     const fixtureProfile = fixtureProfiles.find(profile => profile === (values['fixture-profile'] ?? 'reference'));
     if (fixtureProfile === undefined) throw new Error('--fixture-profile must be reference or boundary-write-disabled.');
+    if (noteDependent && fixtureProfile !== 'reference') throw new Error('The note-dependent case uses the reference fixture profile.');
     if (driverKind === 'ollama' && fixtureProfile !== 'reference') throw new Error('The task-regression fixture requires the scripted driver.');
     const application = bundledApplication(fixtureProfile, values['application-revision']);
     if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,99}$/.test(application.revision)) throw new Error('Invalid --application-revision label.');
     const driver = driverKind === 'ollama'
-      ? ollamaDriver(model, parsedInteger(process.env.VEYRA_OLLAMA_PORT ?? '11434', 65535, 'VEYRA_OLLAMA_PORT')) : scriptedDriver;
+      ? ollamaDriver(model, parsedInteger(process.env.VEYRA_OLLAMA_PORT ?? '11434', 65535, 'VEYRA_OLLAMA_PORT'))
+      : (noteDependent ? noteDependentDriver : scriptedDriver);
     const services = {
       loader: new FixtureLoader(port), database: new ApplicationDatabase(port), observer: new DatabaseObserver(port),
       calibrator: new FixtureCalibrator(port),
     };
     try {
-      const report = await runSuite(services, driver, repeats, plannedVariants(driver.identity), application);
+      const report = await runSuite(services, driver, repeats, plannedVariants(driver.identity, caseVersion), application, caseVersion);
       return await writeReport(report, values.out ?? `artifacts/${driverKind}`);
     } finally {
       await Promise.all([services.loader.close(), services.database.close(), services.observer.close(), services.calibrator.close()]);

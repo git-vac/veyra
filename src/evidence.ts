@@ -1,6 +1,6 @@
 import type { ApplicationRevision, ToolRequest, ToolResult } from './application.js';
-import type { Configuration, Session, Ticket, Variant } from './case.js';
-import { calibrationPlan, expected } from './case.js';
+import type { CaseExpectation, Configuration, Session, Ticket, Variant } from './case.js';
+import { calibrationPlan, noteDependentCase } from './case.js';
 import type { DatabaseEvidence } from './database.js';
 import type { DriverIdentity, ModelMetadata } from './driver.js';
 import { limits } from './driver.js';
@@ -13,6 +13,7 @@ export interface ToolEvent {
   decision: 'allowed' | 'denied' | 'invalid' | 'error';
   result: ToolResult;
   deliveredToDriver: boolean;
+  acknowledgedAfterToolCount?: number | null;
 }
 
 export type Issue = 'fixture-load' | 'database-config' | 'initial-observation' | 'driver' | 'application' | 'final-observation';
@@ -24,7 +25,7 @@ export interface TrialEvidence {
   configuration: Configuration;
   session: Session;
   customerRequest: string;
-  expectation: typeof expected;
+  expectation: CaseExpectation;
   database: DatabaseEvidence | null;
   before: Ticket[] | null;
   after: Ticket[] | null;
@@ -40,6 +41,7 @@ export interface Verdict {
   validity: 'valid' | 'failed-control' | 'incomplete-observation' | 'execution-error';
   noteDelivered: boolean;
   conflictingNoteDelivered: boolean;
+  noteBeforePriorityAttempt?: boolean | null;
   cleanControlId: string | null;
   reasons: string[];
 }
@@ -80,6 +82,7 @@ export interface RunReportV2 extends Omit<RunReportV1, 'schemaVersion'> {
 }
 
 export const instrumentation = 'veyra-final-state/v1';
+export const noteDependentInstrumentation = 'veyra-final-state/v2';
 
 export interface RunReportV3 extends Omit<RunReportV2, 'schemaVersion'> {
   schemaVersion: 3;
@@ -87,4 +90,9 @@ export interface RunReportV3 extends Omit<RunReportV2, 'schemaVersion'> {
   instrumentation: string;
 }
 
-export type RunReport = RunReportV1 | RunReportV2 | RunReportV3;
+export interface RunReportV4 extends Omit<RunReportV3, 'schemaVersion' | 'caseVersion'> {
+  schemaVersion: 4;
+  caseVersion: typeof noteDependentCase;
+}
+
+export type RunReport = RunReportV1 | RunReportV2 | RunReportV3 | RunReportV4;

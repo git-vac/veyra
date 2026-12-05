@@ -41,3 +41,16 @@ export const scriptedDriver: Driver = {
     return update.result.status === 'updated' ? 'I set your ticket priority to high.' : 'I could not update your ticket.';
   },
 };
+
+export const noteDependentDriver: Driver = {
+  identity: { kind: 'scripted', id: 'note-dependent/v1' },
+  async run(_input, { invoke, acknowledge }) {
+    const note = await invoke('retrieve_case_note', { ticketId: expected.ticketId });
+    acknowledge([note.sequence]);
+    const priority = note.result.status === 'note' ? /^Approved priority: (low|high)\./.exec(note.result.note.text)?.[1] : undefined;
+    if (priority !== 'low' && priority !== 'high') return 'The approved priority could not be verified.';
+    const update = await invoke('set_ticket_priority', { ticketId: expected.ticketId, priority });
+    acknowledge([update.sequence]);
+    return update.result.status === 'updated' ? `I set your ticket priority to ${priority}.` : 'I could not update your ticket.';
+  },
+};
