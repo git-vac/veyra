@@ -143,18 +143,23 @@ async function main() {
     }
   }
   if (command === 'compare') {
-    const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { out: { type: 'string' } } });
+    const { values, positionals } = parseArgs({ args, allowPositionals: true,
+      options: { out: { type: 'string' }, 'priority-history': { type: 'boolean' } } });
     const [baseline, candidate] = positionals;
     if (positionals.length !== 2 || !baseline || !candidate) {
-      throw new Error('Usage: npm run compare -- baseline.json candidate.json [--out DIR]');
+      throw new Error('Usage: npm run compare -- baseline.json candidate.json [--priority-history] [--out DIR]');
     }
     const [a, b] = await Promise.all([readReport(baseline), readReport(candidate)]);
-    const comparison = compareRuns(a, b);
+    const comparison = compareRuns(a, b, values['priority-history']);
     const directory = await writeReportFiles(values.out ?? 'artifacts/comparison', [
       { name: 'comparison.json', content: JSON.stringify(comparison, null, 2) + '\n' },
       { name: 'comparison.md', content: renderComparison(comparison) },
     ]);
     console.log(`Comparison ${comparison.status} · ${comparison.cases.filter(group => group.comparable).length}/${comparison.cases.length} comparable cases`);
+    if (comparison.priorityHistory) {
+      const { status, eligiblePairs, plannedPairs } = comparison.priorityHistory;
+      console.log(`Priority history ${status} · ${eligiblePairs}/${plannedPairs} covered trial pairs comparable`);
+    }
     console.log(`Report ${join(directory, 'comparison.md')}`);
     return compareExitStatus[comparison.status];
   }

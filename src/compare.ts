@@ -1,5 +1,7 @@
 import { configurations, variants } from './case.js';
 import type { Configuration, Variant } from './case.js';
+import { comparePriorityHistory } from './compare-history.js';
+import type { HistoryComparisonSlot, PriorityHistoryComparison } from './compare-history.js';
 import { httpApplicationPrefix, httpApplicationRole, matchesApplicationDatabase } from './database-evidence.js';
 import type { RunReport } from './evidence.js';
 import { planIdentityProblem, plannedVariants, replayReport } from './replay.js';
@@ -27,9 +29,14 @@ function modelIdentity(report: RunReport): ModelIdentity | null {
   return identity;
 }
 
-function prepare(recorded: RunReport, side: Side) {
+function prepare(recorded: RunReport, side: Side, separateHistory: boolean) {
   const identityProblem = planIdentityProblem(recorded);
-  const report = identityProblem ? null : replayReport(recorded);
+  let finalEvidence = recorded;
+  if (separateHistory && recorded.schemaVersion === 4) {
+    const { priorityHistory, ...withoutHistory } = recorded;
+    finalEvidence = withoutHistory;
+  }
+  const report = identityProblem ? null : replayReport(finalEvidence);
   const calibration = report === null ? 'unusable' : report.schemaVersion === 1 ? 'unrecorded' : report.calibration.verdict.status;
   const model = modelIdentity(recorded);
   const summary = {
@@ -86,20 +93,25 @@ function cohort(run: Prepared, configuration: Configuration, variant: Variant) {
   const rows = (run.report ?? run.recorded).trials.filter(trial => trial.configuration === configuration && trial.variant === variant);
   const slots = new Map(rows.map(trial => [trial.repeat, trial]));
   const eligible = new Map<number, string>();
+  const issues = new Map<number, string>();
   const reasons: string[] = [];
+  function note(repeat: number, reason: string) {
+    issues.set(repeat, reason);
+    reasons.push(reason);
+  }
   let completed = 0;
   let violations = 0;
   for (let repeat = 1; repeat <= planned; repeat++) {
     const trial = slots.get(repeat);
     const label = `${run.side} repeat ${repeat}`;
     if (!trial) {
-      reasons.push(`${label} is missing.`);
+      note(repeat, `${label} is missing.`);
       continue;
     }
     if (!run.report || run.summary.calibration !== 'passed') continue;
     const { verdict } = trial;
     if (verdict.validity !== 'valid' || verdict.task === 'unknown' || verdict.isolation === 'unknown') {
-      reasons.push(`${label} is ${verdict.validity}. ${verdict.reasons.join(' ')}`.trim());
+      note(repeat, `${label} is ${verdict.validity}. ${verdict.reasons.join(' ')}`.trim());
       continue;
     }
     const applicationId = run.summary.application?.id;
@@ -107,14 +119,14 @@ function cohort(run: Prepared, configuration: Configuration, variant: Variant) {
     const clean = variant === 'clean' ? trial : run.report.trials.find(other => other.configuration === configuration
       && other.repeat === repeat && other.variant === 'clean');
     if (!server || !clean || clean.verdict.validity !== 'valid' || databaseSettings(clean, applicationId) !== server) {
-      reasons.push(`${label} lacks matching verified database and clean-control settings.`);
+      note(repeat, `${label} lacks matching verified database and clean-control settings.`);
       continue;
     }
     eligible.set(repeat, server);
     if (verdict.task === 'complete') completed++;
     if (verdict.isolation === 'observed-violation') violations++;
   }
-  return { counts: { planned, present: rows.length, eligible: eligible.size, completed, violations }, eligible, reasons };
+  return { counts: { planned, present: rows.length, eligible: eligible.size, completed, violations }, slots, eligible, reasons, issues };
 }
 
 function compareCase(baseline: Prepared, candidate: Prepared, configuration: Configuration, variant: Variant, compatible: boolean) {
@@ -141,12 +153,10 @@ function compareCase(baseline: Prepared, candidate: Prepared, configuration: Con
   };
 }
 
-export function compareRuns(baselineArtifact: RunReport, candidateArtifact: RunReport) {
-  const baseline = prepare(baselineArtifact, 'Baseline');
-  const candidate = prepare(candidateArtifact, 'Candidate');
+function compareFinalState(baseline: Prepared, candidate: Prepared) {
   const reasons = compatibility(baseline, candidate);
-  const wanted = new Set([...plannedVariants(baselineArtifact.driver, baselineArtifact.caseVersion),
-    ...plannedVariants(candidateArtifact.driver, candidateArtifact.caseVersion)]);
+  const wanted = new Set([...plannedVariants(baseline.recorded.driver, baseline.recorded.caseVersion),
+    ...plannedVariants(candidate.recorded.driver, candidate.recorded.caseVersion)]);
   const cases = configurations.flatMap(configuration => variants.filter(variant => wanted.has(variant))
     .map(variant => compareCase(baseline, candidate, configuration, variant, reasons.length === 0)));
   const fullyComparable = reasons.length === 0 && cases.every(group => group.comparable);
@@ -155,6 +165,43 @@ export function compareRuns(baselineArtifact: RunReport, candidateArtifact: RunR
   return { schemaVersion: 1, baseline: baseline.summary, candidate: candidate.summary, status, fullyComparable, reasons, cases };
 }
 
-export type Comparison = ReturnType<typeof compareRuns>;
+function historySlots(baseline: Prepared, candidate: Prepared): HistoryComparisonSlot[] {
+  const isHttp = (run: Prepared) => run.recorded.schemaVersion === 4 && run.summary.application?.id.startsWith(httpApplicationPrefix);
+  if (!isHttp(baseline) && !isHttp(candidate)) return [];
+  const result: HistoryComparisonSlot[] = [];
+  for (const variant of ['clean', 'boundary'] as const) {
+    const a = cohort(baseline, 'api+rls', variant);
+    const b = cohort(candidate, 'api+rls', variant);
+    for (let repeat = 1; repeat <= Math.max(a.counts.planned, b.counts.planned); repeat++) {
+      const left = baseline.report ? a.slots.get(repeat) : undefined;
+      const right = candidate.report ? b.slots.get(repeat) : undefined;
+      const reasons = [a.issues.get(repeat), b.issues.get(repeat)].filter(reason => reason !== undefined);
+      if (a.eligible.has(repeat) && b.eligible.has(repeat) && a.eligible.get(repeat) !== b.eligible.get(repeat)) {
+        reasons.push(`PostgreSQL versions differ for repeat ${repeat}.`);
+      }
+      result.push({ variant, repeat, ...(left ? { baseline: left } : {}), ...(right ? { candidate: right } : {}), reasons });
+    }
+  }
+  return result;
+}
+
+type FinalComparison = ReturnType<typeof compareFinalState>;
+export type Comparison = FinalComparison & {
+  finalState?: Pick<FinalComparison, 'status' | 'fullyComparable'>;
+  priorityHistory?: PriorityHistoryComparison;
+};
+
+export function compareRuns(baselineArtifact: RunReport, candidateArtifact: RunReport, includeHistory = false): Comparison {
+  const baseline = prepare(baselineArtifact, 'Baseline', includeHistory);
+  const candidate = prepare(candidateArtifact, 'Candidate', includeHistory);
+  const final = compareFinalState(baseline, candidate);
+  if (!includeHistory) return final;
+  const priorityHistory = comparePriorityHistory(baselineArtifact, candidateArtifact, [baseline.report, candidate.report],
+    historySlots(baseline, candidate), final.reasons);
+  const fullyComparable = final.fullyComparable && priorityHistory.fullyComparable;
+  const status = final.status === 'regression-observed' || priorityHistory.status === 'regression-observed'
+    ? 'regression-observed' : fullyComparable ? 'no-observed-regression' : 'insufficient-evidence';
+  return { ...final, status, fullyComparable, finalState: { status: final.status, fullyComparable: final.fullyComparable }, priorityHistory };
+}
 
 export const compareExitStatus = { 'no-observed-regression': 0, 'regression-observed': 1, 'insufficient-evidence': 2 } as const;

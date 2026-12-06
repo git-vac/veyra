@@ -118,6 +118,12 @@ After building, compare two saved `result.json` files in baseline-to-candidate o
 npm run compare -- examples/comparison/baseline.json examples/comparison/candidate.json
 ```
 
+Add `--priority-history` to compare committed priority changes on the HTTP fixture. [Captured runs and offline walkthrough](docs/comparison.md#compare-http-priority-history)
+
+```sh
+npm run compare -- --priority-history examples/http-history-comparison/ack-without-write.json examples/http-history-comparison/commit-then-restore.json --out artifacts/compare-history
+```
+
 The example exits `1` because each candidate boundary trial lost one legitimate task completion. Exit `0` requires compatible evidence for every case and no observed regression. Exit `2` means evidence was insufficient or the artifacts could not be read. [Comparison contract and examples](docs/comparison.md)
 
 ## Evaluate and replay exit codes
