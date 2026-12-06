@@ -4,15 +4,18 @@ import schemaV1 from '../schema/run-v1.json' with { type: 'json' };
 import schemaV2 from '../schema/run-v2.json' with { type: 'json' };
 import schemaV3 from '../schema/run-v3.json' with { type: 'json' };
 import schemaV4 from '../schema/run-v4.json' with { type: 'json' };
+import historySchema from '../schema/priority-history-v1.json' with { type: 'json' };
 import { configurations, defineTrialCase, fixtureVersion, noteDependentCase, variants } from './case.js';
 import type { Variant } from './case.js';
 import { httpApplicationPrefix, httpApplicationRole, matchesApplicationDatabase } from './database-evidence.js';
 import type { DriverIdentity } from './driver.js';
 import { coverage } from './evidence.js';
 import type { RunReport, RunReportV1, RunReportV2, RunReportV3, RunReportV4 } from './evidence.js';
+import { evaluateHttpPriorityHistory } from './http-priority-history.js';
 import { evaluate, evaluateCalibratedRun } from './verdict.js';
 
-const ajv = new Ajv().addSchema(schemaV1, 'run-v1.json').addSchema(schemaV2, 'run-v2.json').addSchema(schemaV3, 'run-v3.json');
+const ajv = new Ajv().addSchema(schemaV1, 'run-v1.json').addSchema(schemaV2, 'run-v2.json').addSchema(schemaV3, 'run-v3.json')
+  .addSchema(historySchema, 'priority-history-v1.json');
 const validateReportV1 = ajv.compile<RunReportV1>(schemaV1);
 const validateReportV2 = ajv.compile<RunReportV2>(schemaV2);
 const validateReportV3 = ajv.compile<RunReportV3>(schemaV3);
@@ -78,5 +81,9 @@ export function replayReport(report: RunReport): RunReport {
       || trial.issues.includes('database-config') || trial.issues.includes('fixture-load')
       ? trial : { ...trial, issues: [...trial.issues, 'database-config' as const] })
     : replay.trials;
-  return { ...replay, ...evaluateCalibratedRun(trials, replay.calibration, replay.schemaVersion === 4 ? noteDependentCase : fixtureVersion) };
+  const recomputed = { ...replay, ...evaluateCalibratedRun(trials, replay.calibration, replay.schemaVersion === 4 ? noteDependentCase : fixtureVersion) };
+  if (recomputed.schemaVersion === 4 && recomputed.priorityHistory) {
+    recomputed.priorityHistory = evaluateHttpPriorityHistory(recomputed, recomputed.priorityHistory);
+  }
+  return recomputed;
 }

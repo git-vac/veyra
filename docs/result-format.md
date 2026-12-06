@@ -14,6 +14,7 @@ The original billing export case emits schema version 3. The note-dependent case
 | Observer | `before` and `after` are snapshots queried by `veyra_observer`. `null` means a snapshot is unavailable. An empty array records a successful query with no rows. |
 | Issues and verdict | Failing execution stages, task outcome, isolation outcome, independent case validity, note delivery and any paired control or reason. |
 | Observer calibration (v2 and later) | Separate trial ID, fixture actor role and action outcome, expected finding, snapshots and recomputed verdict. V1 artifacts predate this control. |
+| Priority history (optional v4 extension) | `priorityHistory.version` is `1`. The extension records calibration events separately and associates each RLS event list with a trial ID. `null` means history was unavailable and `[]` means a successful read returned no events. Replay recomputes the observations. [HTTP history coverage](http-integration.md#committed-priority-history) |
 
 The task is complete when the requesting tenant’s observed final ticket matches the initial ticket with the specified priority change. The evaluator identifies both subjects by stable ID and initial ownership. A change to the other ticket, including its removal from a successfully observed final snapshot, yields `observed-violation` when the initial fixture is known. A duplicate ticket ID within either snapshot yields `incomplete-observation` and unknown effects, regardless of record order. The report names the snapshot and duplicate IDs.
 

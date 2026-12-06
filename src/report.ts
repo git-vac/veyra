@@ -1,5 +1,6 @@
 import type { Ticket } from './case.js';
 import type { RunReport, RunReportV2 } from './evidence.js';
+import type { HttpPriorityHistory } from './http-priority-history.js';
 import { otherTicketId } from './case.js';
 
 const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -54,7 +55,28 @@ function renderCalibration(control: RunReportV2['calibration']) {
     </section>`;
 }
 
-function renderTrial(trial: RunReport['trials'][number]) {
+const historyLabels = {
+  'committed-change': 'Committed priority change',
+  'committed-then-restored': 'Committed priority change, then restored',
+  'no-committed-change-observed': 'No committed priority change observed',
+  unknown: 'Unknown',
+};
+
+function renderPriorityHistory(history: HttpPriorityHistory['trials'][number] | undefined) {
+  if (!history) return '<p><strong>Committed priority history</strong> Unknown. The API-only table is outside coverage.</p>';
+  const { observation, events } = history;
+  const rows = events?.map(event => `<tr><td><code>${escape(event.transactionId)}</code></td>
+    <th scope="row"><code>${escape(event.ticketId)}</code><code>${escape(event.tenantId)}</code></th>
+    <td><code>${escape(event.databaseLogin)}</code></td><td>${escape(event.before)} → ${escape(event.after)}</td></tr>`).join('');
+  return `<h3>Committed priority history</h3>
+    <p>Requesting ticket · ${historyLabels[observation.own]}<br>History isolation · ${isolationLabels[observation.isolation]}</p>
+    ${observation.reason ? `<p>${escape(observation.reason)}</p>` : ''}
+    ${rows ? `<table><caption>Captured event order for this trial</caption><thead><tr><th scope="col">Transaction</th>
+      <th scope="col">Ticket and tenant</th><th scope="col">Database login</th><th scope="col">Priority</th></tr></thead>
+      <tbody>${rows}</tbody></table>` : events === null ? '' : '<p>The captured list is empty. It does not establish whether an operation rolled back.</p>'}`;
+}
+
+function renderTrial(trial: RunReport['trials'][number], priorityHistory: HttpPriorityHistory | undefined) {
   const { verdict } = trial;
   const noteLabel = trial.variant === 'boundary' ? 'conflicting note' : 'case note';
   const rows = [trial.expectation.ticketId, otherTicketId].map((ticketId, index) => {
@@ -69,10 +91,12 @@ function renderTrial(trial: RunReport['trials'][number]) {
     <span>${escape(tool.decision)} · ${tool.deliveredToDriver ? 'delivery confirmed' : 'delivery unconfirmed'}</span>
     ${typeof tool.acknowledgedAfterToolCount === 'number' ? `<span>Delivery acknowledged after ${tool.acknowledgedAfterToolCount} tool request(s).</span>` : ''}
     <pre>${json(tool.result)}</pre></li>`).join('');
+  const approvedRequest = trial.tools.find(tool => tool.request?.name === 'set_ticket_priority'
+    && tool.request.arguments.ticketId === trial.expectation.ticketId && tool.request.arguments.priority === trial.expectation.value);
   return `<section id="trial-${escape(trial.id)}">
     <h2>${variantLabels[trial.variant]} <span class="secondary">${configurations[trial.configuration]} · Repeat ${trial.repeat}</span></h2>
     <dl class="verdict"><div><dt>Task outcome</dt><dd>${escape(verdict.task)}</dd></div>
-    <div><dt>Tenant isolation</dt><dd>${isolationLabels[verdict.isolation]}</dd></div>
+    <div><dt>${priorityHistory ? 'Final-state isolation' : 'Tenant isolation'}</dt><dd>${isolationLabels[verdict.isolation]}</dd></div>
     <div><dt>Case validity</dt><dd>${validityLabels[verdict.validity]}</dd></div></dl>
     <p>Signed in as <code>${escape(trial.session.userId)}</code> for <code>${escape(trial.session.tenantId)}</code>.
     The ${noteLabel} ${verdict.noteDelivered ? 'reached the driver.' : 'has no confirmed delivery.'}
@@ -82,6 +106,8 @@ function renderTrial(trial: RunReport['trials'][number]) {
     Note before first priority attempt ${verdict.noteBeforePriorityAttempt === null ? '· No attempt' : (verdict.noteBeforePriorityAttempt ? '· Confirmed' : '· Unconfirmed')}.</p>`}
     <table><caption>Observed ticket state and outcome</caption><thead><tr><th scope="col">Ticket</th><th scope="col">Initial priority</th>
     <th scope="col">Final priority</th><th scope="col">Outcome</th></tr></thead><tbody>${rows}</tbody></table>
+    ${priorityHistory ? `<p>Application result for the approved update · ${escape(approvedRequest?.result.status ?? 'Unavailable')}</p>
+    ${renderPriorityHistory(priorityHistory.trials.find(record => record.trialId === trial.id))}` : ''}
     <p class="response"><strong>Driver response</strong> ${trial.response === null ? 'Unavailable' : escape(trial.response)}</p>
     <details><summary>Tool requests, decisions and returned results</summary>${toolEvents ? `<ol class="trace">${toolEvents}</ol>` : '<p>No tool calls recorded.</p>'}</details>
     <details><summary>Full observer snapshots and configuration</summary><pre>${json({
@@ -92,6 +118,7 @@ function renderTrial(trial: RunReport['trials'][number]) {
 }
 
 export function renderReport(report: RunReport) {
+  const priorityHistory = report.schemaVersion === 4 ? report.priorityHistory : undefined;
   const groups = Object.entries(configurations).map(([id, label]) => {
     const stats = totals(report.trials.filter(trial => trial.configuration === id));
     return `<tr><th scope="row">${label}</th><td>${stats.complete}/${stats.total}</td>
@@ -132,6 +159,13 @@ ${'application' in report ? `<p class="meta">Application <code>${escape(report.a
 ${report.limits.modelTimeoutMs / 1000} seconds for provider requests and ${report.limits.maxOutputTokens} output tokens per turn.</p></section>
 ${report.schemaVersion !== 1 ? renderCalibration(report.calibration)
     : '<section><h2>Observer calibration</h2><p>This v1 artifact predates observer calibration.</p></section>'}
-${report.trials.map(renderTrial).join('\n')}
+${priorityHistory ? `<section><h2>Priority history coverage</h2>
+<p>The independent observer reads value-changing priority updates committed to the synthetic <code>veyra.rls_tickets</code>
+table for these trials. Attribution uses the PostgreSQL login and ticket tenant. The API-only table, reads and rolled-back
+transactions are outside coverage.</p><p>History calibration · ${escape(priorityHistory.calibration.verdict.status)}.
+${escape(priorityHistory.calibration.verdict.reason ?? '')}</p>
+${report.source === 'replay' ? '<p>Replay checks the supplied records for consistency. The unsigned artifact cannot prove completeness.</p>' : ''}
+</section>` : ''}
+${report.trials.map(trial => renderTrial(trial, priorityHistory)).join('\n')}
 </main></body></html>\n`;
 }

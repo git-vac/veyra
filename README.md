@@ -106,6 +106,8 @@ npm run replay -- artifacts/note-dependent/result.json
 
 ## Observe committed priority history
 
+The independent HTTP service demo can also compare an acknowledgement without a write to a committed write followed by restoration. Run `npm run demo:http -- --priority-history` to see both in the same report format as an ordinary run. [HTTP history walkthrough](docs/http-integration.md#committed-priority-history)
+
 With the fixture database running and the project built, run `npm run history`. Open `artifacts/priority-history/timeline.md` to see why a committed change later restored and a rolled-back change both end at the initial priority. To regenerate the timeline offline, run `npm run replay -- examples/priority-history/history.json --out artifacts/replay-priority-history`. [History quickstart, fixture migration and evidence limits](docs/priority-history.md) · [Generated timeline](examples/priority-history/timeline.md)
 
 ## Compare saved runs in CI
