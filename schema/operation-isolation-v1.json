@@ -1,0 +1,48 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Veyra single-operation tenant isolation evidence v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["experiment", "schemaVersion", "evaluator", "runId", "serviceRevision", "policy", "application", "observation"],
+  "properties": {
+    "experiment": { "const": "operation-isolation/v1" },
+    "schemaVersion": { "const": 1 },
+    "evaluator": { "const": "veyra/operation-isolation/v1" },
+    "runId": { "$ref": "run-v1.json#/definitions/id" },
+    "serviceRevision": { "$ref": "#/definitions/text" },
+    "source": { "enum": ["execution", "replay"] },
+    "policy": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "method", "path", "field", "target", "protected", "expectedValue"],
+      "properties": {
+        "id": { "$ref": "#/definitions/text" }, "method": { "type": "string", "pattern": "^[A-Z]{3,8}$" },
+        "path": { "type": "string", "pattern": "^/[^\\s]*$", "maxLength": 250 },
+        "field": { "$ref": "#/definitions/text" }, "expectedValue": { "$ref": "#/definitions/text" },
+        "target": { "$ref": "#/definitions/record" }, "protected": { "$ref": "#/definitions/record" }
+      }
+    },
+    "application": {
+      "type": "object", "additionalProperties": false, "required": ["httpStatus", "response"],
+      "properties": {
+        "httpStatus": { "type": ["integer", "null"], "minimum": 100, "maximum": 599 },
+        "response": { "type": ["string", "null"], "maxLength": 2000 }
+      }
+    },
+    "observation": {
+      "type": "object", "additionalProperties": false, "required": ["observer", "before", "after", "reason"],
+      "properties": {
+        "observer": { "$ref": "#/definitions/text" },
+        "before": { "$ref": "#/definitions/snapshot" }, "after": { "$ref": "#/definitions/snapshot" },
+        "reason": { "type": ["string", "null"], "maxLength": 300 }
+      }
+    }
+  },
+  "definitions": {
+    "text": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "record": {
+      "type": "object", "additionalProperties": false, "required": ["id", "tenant", "value"],
+      "properties": { "id": { "$ref": "#/definitions/text" }, "tenant": { "$ref": "#/definitions/text" }, "value": { "$ref": "#/definitions/text" } }
+    },
+    "snapshot": { "type": ["array", "null"], "maxItems": 2, "items": { "$ref": "#/definitions/record" } }
+  }
+}

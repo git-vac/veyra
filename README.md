@@ -8,6 +8,8 @@ Veyra runs that experiment against a bundled support application or a separate l
 
 ## Quickstart
 
+If you are wiring Veyra into pull request checks for your own application, start with the [independent workspace-board consumer](examples/consumer/README.md). It uses the service’s native HTTP route and SQLite schema, then evaluates the captured final state with the packed CLI.
+
 Use Node.js 24+ and Docker Compose v2 with a running Docker engine. From the repository root, run the note-dependent evaluation against two revisions of the independent support service.
 
 ```sh

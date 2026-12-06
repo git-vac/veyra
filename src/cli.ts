@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -16,9 +17,11 @@ import type { HistoryReport } from './history.js';
 import { renderHistory } from './history-report.js';
 import { replayHistory } from './history-replay.js';
 import { ollamaDriver } from './ollama.js';
+import { compareOperations, isOperationArtifact, operationEvidence, operationExit, replayOperation } from './operation-evidence.js';
+import { renderOperationComparison, renderOperationReplay } from './operation-report.js';
 import { writeReportFiles } from './report-files.js';
 import { renderReport, totals } from './report.js';
-import { assertCompletePlan, assertReportShape, plannedVariants, readReport, replayReport } from './replay.js';
+import { assertCompletePlan, assertReportShape, plannedVariants, replayReport } from './replay.js';
 import { runSuite } from './run.js';
 import { exitStatus } from './verdict.js';
 
@@ -122,6 +125,15 @@ async function main() {
     const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { out: { type: 'string' } } });
     if (positionals.length !== 1 || !positionals[0]) throw new Error('Usage: npm run replay -- path/to/result-or-history.json [--out DIR]');
     const recorded: unknown = JSON.parse(await readFile(positionals[0], 'utf8'));
+    if (isOperationArtifact(recorded)) {
+      const replay = replayOperation(operationEvidence(recorded));
+      const directory = await writeReportFiles(values.out ?? 'artifacts/replay-operation', [
+        { name: 'result.json', content: JSON.stringify(replay.evidence, null, 2) + '\n' },
+        { name: 'report.md', content: renderOperationReplay(replay) },
+      ]);
+      console.log(`Operation ${replay.status} · ${join(directory, 'report.md')}`);
+      return operationExit[replay.status];
+    }
     if (recorded && typeof recorded === 'object' && Object.hasOwn(recorded, 'experiment')) {
       return writeHistoryReport(replayHistory(recorded), values.out ?? 'artifacts/replay-priority-history');
     }
@@ -144,12 +156,26 @@ async function main() {
   }
   if (command === 'compare') {
     const { values, positionals } = parseArgs({ args, allowPositionals: true,
-      options: { out: { type: 'string' }, 'priority-history': { type: 'boolean' } } });
+      options: { out: { type: 'string' }, 'priority-history': { type: 'boolean' }, 'baseline-sha256': { type: 'string' } } });
     const [baseline, candidate] = positionals;
     if (positionals.length !== 2 || !baseline || !candidate) {
-      throw new Error('Usage: npm run compare -- baseline.json candidate.json [--priority-history] [--out DIR]');
+      throw new Error('Usage: veyra compare baseline.json candidate.json [--priority-history | --baseline-sha256 HASH] [--out DIR]');
     }
-    const [a, b] = await Promise.all([readReport(baseline), readReport(candidate)]);
+    const [baselineBytes, candidateText] = await Promise.all([readFile(baseline), readFile(candidate, 'utf8')]);
+    const a: unknown = JSON.parse(baselineBytes.toString('utf8'));
+    const b: unknown = JSON.parse(candidateText);
+    if (isOperationArtifact(a) || isOperationArtifact(b) || values['baseline-sha256'] !== undefined) {
+      if (values['priority-history']) throw new Error('Operation isolation has final-state coverage only.');
+      const comparison = compareOperations(baselineBytes, operationEvidence(b), values['baseline-sha256']);
+      const directory = await writeReportFiles(values.out ?? 'artifacts/comparison', [
+        { name: 'comparison.json', content: JSON.stringify(comparison, null, 2) + '\n' },
+        { name: 'comparison.md', content: renderOperationComparison(comparison) },
+      ]);
+      console.log(`Operation comparison ${comparison.status} · ${join(directory, 'comparison.md')}`);
+      return operationExit[comparison.status];
+    }
+    assertReportShape(a);
+    assertReportShape(b);
     const comparison = compareRuns(a, b, values['priority-history']);
     const directory = await writeReportFiles(values.out ?? 'artifacts/comparison', [
       { name: 'comparison.json', content: JSON.stringify(comparison, null, 2) + '\n' },
