@@ -4,6 +4,29 @@ Run `npm run compare -- baseline.json candidate.json [--out DIR]` after building
 
 If `comparison.json` or `comparison.md` already exists in the destination, the command reports the occupied filename and exits `2`. Use `--out` with a fresh destination when repeating a comparison.
 
+## Compare HTTP priority history
+
+After `npm run build`, these commands use saved evidence only. PostgreSQL, the HTTP service and a model provider can all be stopped. The first pair was captured from the two real HTTP revisions in [the history demo](http-integration.md#committed-priority-history).
+
+```sh
+npm run compare -- --priority-history examples/http-history-comparison/ack-without-write.json examples/http-history-comparison/commit-then-restore.json --out artifacts/compare-history-captured
+node examples/http-history-comparison/make-fixtures.mjs artifacts/http-history-fixtures
+npm run compare -- --priority-history examples/http-history-comparison/ack-without-write.json artifacts/http-history-fixtures/synthetic-foreign-restored.json --out artifacts/compare-history-synthetic
+npm run compare -- --priority-history examples/http-history-comparison/ack-without-write.json artifacts/http-history-fixtures/missing-history-slot.json --out artifacts/compare-history-gap
+```
+
+| Pair | API + RLS boundary, repeat 1 | Exit |
+| --- | --- | ---: |
+| Captured revisions | Both returned `updated` and retained the same final-state verdict. Zero events become two approved-ticket transitions `normal → high → normal`. The difference is informational. | `0` |
+| Synthetic foreign restoration | The fixture edits a copy of the saved history so the other tenant's ticket has committed transitions `low → high → low`. The final snapshots stay unchanged. This is a regression in the supplied test evidence. | `1` |
+| Synthetic missing slot | The fixture removes one captured history list. The report identifies the unavailable pair and retains the other three pairs. | `2` |
+
+History covers value-changing priority updates committed to the synthetic API + RLS table through its independent observer read. API-only slots stay in the final-state report and are outside history coverage. The mode uses the existing run compatibility, trial eligibility, calibration and paired clean-control checks. It pairs by configuration, variant and repeat. Local run, trial and transaction identities and event sequences do not determine cross-run matches. Each artifact's own IDs and event order still validate its records.
+
+The JSON retains final-state groups and adds `finalState` and `priorityHistory` results. Each history pair reports recomputed final-state verdicts, coverage gaps, recorded event counts and priority transitions at transaction boundaries. An added committed transition on the foreign ticket is a regression for that pair. Other observed differences are informational. A missing capture, failed history calibration or unavailable eligible pair makes history inconclusive. A verified regression in either result takes exit `1` precedence over gaps. Exit `0` requires complete comparison coverage with no observed regressions. Exit `2` reports insufficient evidence or a command error.
+
+The artifacts are unsigned. Offline comparison checks recorded evidence and cannot verify its completeness. Empty captured history cannot prove rollback. Run `compare` without `--priority-history` for the established final-state-only result.
+
 ## Compatibility and eligibility
 
 The comparison matches a case version, authorization configuration and variant. Repeat numbers identify the planned slots within each case. Trial and calibration UUIDs identify evidence inside a run. Their values and row order do not affect pairing.

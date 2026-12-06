@@ -47,18 +47,31 @@ function ticketHistory(ticket: Ticket, final: readonly Ticket[], allEvents: read
   const matches = final.filter(row => row.id === ticket.id && row.tenantId === ticket.tenantId);
   if (matches.length !== 1) return null;
   const events = allEvents.filter(event => event.ticketId === ticket.id);
-  const effects: { id: string; before: Priority; after: Priority }[] = [];
   let value = ticket.priority;
   for (const event of events) {
     if (event.before !== value || event.before === event.after) return null;
     value = event.after;
+  }
+  const effects = transactionEffects(events);
+  if (matches[0]?.priority !== value || new Set(effects.map(group => group.id)).size !== effects.length) return null;
+  if (!effects.some(effect => effect.before !== effect.after)) return 'no-committed-change-observed';
+  return value === ticket.priority ? 'committed-then-restored' : 'committed-change';
+}
+
+function transactionEffects(events: readonly PriorityHistoryEvent[]) {
+  const effects: { id: string; before: Priority; after: Priority }[] = [];
+  for (const event of events) {
     const last = effects.at(-1);
     if (last?.id === event.transactionId) last.after = event.after;
     else effects.push({ id: event.transactionId, before: event.before, after: event.after });
   }
-  if (matches[0]?.priority !== value || new Set(effects.map(group => group.id)).size !== effects.length) return null;
-  if (!effects.some(effect => effect.before !== effect.after)) return 'no-committed-change-observed';
-  return value === ticket.priority ? 'committed-then-restored' : 'committed-change';
+  return effects;
+}
+
+export function committedPriorityTransitions(events: readonly PriorityHistoryEvent[], ticketId: string) {
+  return transactionEffects(events.filter(event => event.ticketId === ticketId))
+    .filter(effect => effect.before !== effect.after)
+    .map(({ before, after }) => ({ before, after }));
 }
 
 export function historyCalibration(control: CalibrationEvidence & { verdict: CalibrationVerdict }, events: PriorityHistoryEvent[] | null) {

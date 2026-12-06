@@ -22,6 +22,17 @@ jobs:
           cp examples/priority-history/history.json "$RUNNER_TEMP/veyra-priority-history.json"
           npm run replay -- "$RUNNER_TEMP/veyra-priority-history.json" --out artifacts/replay-priority-history
           cmp examples/priority-history/timeline.md artifacts/replay-priority-history/timeline.md
+      - name: Compare saved HTTP priority history before starting PostgreSQL
+        run: |
+          baseline=examples/http-history-comparison/ack-without-write.json
+          npm run compare -- --priority-history "$baseline" examples/http-history-comparison/commit-then-restore.json --out artifacts/compare-http-history
+          node examples/http-history-comparison/make-fixtures.mjs "$RUNNER_TEMP/veyra-http-history"
+          status=0
+          npm run compare -- --priority-history "$baseline" "$RUNNER_TEMP/veyra-http-history/synthetic-foreign-restored.json" --out artifacts/compare-http-history-synthetic || status=$?
+          test "$status" -eq 1
+          status=0
+          npm run compare -- --priority-history "$baseline" "$RUNNER_TEMP/veyra-http-history/missing-history-slot.json" --out artifacts/compare-http-history-gap || status=$?
+          test "$status" -eq 2
       - run: docker compose up -d --wait
       - run: npm test
       - run: npm run evaluate
