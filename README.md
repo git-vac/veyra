@@ -106,7 +106,7 @@ npm run replay -- artifacts/note-dependent/result.json
 
 ## Observe committed priority history
 
-With the fixture database running and the project built, run `npm run history`. Open `artifacts/priority-history/timeline.md` to see why a committed change later restored and a rolled-back change both end at the initial priority. The history experiment follows one RLS fixture and keeps the existing final-state verdicts. [History quickstart, fixture migration and coverage](docs/priority-history.md) · [Generated timeline](examples/priority-history/timeline.md)
+With the fixture database running and the project built, run `npm run history`. Open `artifacts/priority-history/timeline.md` to see why a committed change later restored and a rolled-back change both end at the initial priority. To regenerate the timeline offline, run `npm run replay -- examples/priority-history/history.json --out artifacts/replay-priority-history`. [History quickstart, fixture migration and evidence limits](docs/priority-history.md) · [Generated timeline](examples/priority-history/timeline.md)
 
 ## Compare saved runs in CI
 

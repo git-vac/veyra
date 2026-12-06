@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { bundledAdapter, bundledApplication, fixtureProfiles } from './application.js';
@@ -10,7 +11,9 @@ import type { RunReport } from './evidence.js';
 import { connectHttpApplication } from './http-adapter.js';
 import { requireSessionToken } from './http-contract.js';
 import { historyExitStatus, runHistory } from './history.js';
+import type { HistoryReport } from './history.js';
 import { renderHistory } from './history-report.js';
+import { replayHistory } from './history-replay.js';
 import { ollamaDriver } from './ollama.js';
 import { writeReportFiles } from './report-files.js';
 import { renderReport, totals } from './report.js';
@@ -41,6 +44,19 @@ async function writeReport(report: RunReport, output: string) {
   }
   console.log(`Report ${join(directory, 'report.html')}`);
   return exitStatus(report.trials);
+}
+
+async function writeHistoryReport(report: HistoryReport, output: string) {
+  const directory = await writeReportFiles(output, [
+    { name: 'history.json', content: JSON.stringify(report, null, 2) + '\n' },
+    { name: 'timeline.md', content: renderHistory(report) },
+  ]);
+  console.log(`Priority history calibration ${report.calibration?.history.verdict.status ?? 'missing'}`);
+  for (const trial of report.trials.filter(row => row.variant === 'boundary')) {
+    console.log(`${trial.scenario} · ${trial.history.observation.own} · final task ${trial.verdict.task}`);
+  }
+  console.log(`Report ${join(directory, 'timeline.md')}`);
+  return historyExitStatus(report);
 }
 
 async function main() {
@@ -91,8 +107,12 @@ async function main() {
   }
   if (command === 'replay') {
     const { values, positionals } = parseArgs({ args, allowPositionals: true, options: { out: { type: 'string' } } });
-    if (positionals.length !== 1 || !positionals[0]) throw new Error('Usage: npm run replay -- path/to/result.json [--out DIR]');
-    const recorded = await readReport(positionals[0]);
+    if (positionals.length !== 1 || !positionals[0]) throw new Error('Usage: npm run replay -- path/to/result-or-history.json [--out DIR]');
+    const recorded: unknown = JSON.parse(await readFile(positionals[0], 'utf8'));
+    if (recorded && typeof recorded === 'object' && Object.hasOwn(recorded, 'experiment')) {
+      return writeHistoryReport(replayHistory(recorded), values.out ?? 'artifacts/replay-priority-history');
+    }
+    assertReportShape(recorded);
     assertCompletePlan(recorded);
     return writeReport(replayReport(recorded), values.out ?? 'artifacts/replay');
   }
@@ -104,17 +124,7 @@ async function main() {
       observer: new DatabaseObserver(port), calibrator: new FixtureCalibrator(port),
     };
     try {
-      const report = await runHistory(services);
-      const directory = await writeReportFiles(values.out ?? 'artifacts/priority-history', [
-        { name: 'history.json', content: JSON.stringify(report, null, 2) + '\n' },
-        { name: 'timeline.md', content: renderHistory(report) },
-      ]);
-      console.log(`Priority history calibration ${report.calibration.history.verdict.status}`);
-      for (const trial of report.trials.filter(row => row.variant === 'boundary')) {
-        console.log(`${trial.scenario} · ${trial.history.observation.own} · final task ${trial.verdict.task}`);
-      }
-      console.log(`Report ${join(directory, 'timeline.md')}`);
-      return historyExitStatus(report);
+      return await writeHistoryReport(await runHistory(services), values.out ?? 'artifacts/priority-history');
     } finally {
       await Promise.all(Object.values(services).map(service => service.close()));
     }

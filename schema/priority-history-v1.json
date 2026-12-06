@@ -1,0 +1,83 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Veyra priority history evidence v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "experiment", "caseVersion", "driver", "coverage", "trials"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "experiment": { "const": "priority-commit-history/v1" },
+    "caseVersion": { "$ref": "run-v1.json#/properties/caseVersion" },
+    "source": { "$ref": "run-v1.json#/properties/source" },
+    "driver": { "const": { "kind": "scripted", "id": "baseline/v1" } },
+    "coverage": {
+      "type": "object", "additionalProperties": false, "required": ["table", "field", "window", "events", "order"],
+      "properties": {
+        "table": { "const": "veyra.rls_tickets" }, "field": { "const": "priority" },
+        "window": { "type": "string" }, "events": { "type": "string" }, "order": { "type": "string" }
+      }
+    },
+    "calibration": { "anyOf": [{ "type": "null" }, { "$ref": "#/definitions/calibration" }] },
+    "trials": { "type": "array", "items": { "$ref": "#/definitions/trial" } }
+  },
+  "definitions": {
+    "event": {
+      "type": "object", "additionalProperties": false,
+      "required": ["sequence", "transactionId", "ticketId", "tenantId", "databaseLogin", "before", "after"],
+      "properties": {
+        "sequence": { "type": "string", "pattern": "^[1-9][0-9]{0,18}$" },
+        "transactionId": { "type": "string", "pattern": "^[1-9][0-9]{0,19}$" },
+        "ticketId": { "$ref": "run-v1.json#/definitions/ticketId" },
+        "tenantId": { "type": "string" },
+        "databaseLogin": { "type": "string", "pattern": "^[a-z_][a-z0-9_]{0,62}$" },
+        "before": { "$ref": "run-v1.json#/definitions/priority" },
+        "after": { "$ref": "run-v1.json#/definitions/priority" }
+      }
+    },
+    "history": {
+      "type": ["object", "null"], "additionalProperties": false,
+      "properties": {
+        "events": { "type": ["array", "null"], "items": { "$ref": "#/definitions/event" } },
+        "observation": {}, "verdict": {}
+      }
+    },
+    "trial": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "repeat", "variant", "configuration", "session", "customerRequest", "expectation", "database", "response", "modelMetadata", "issues"],
+      "properties": {
+        "id": { "$ref": "run-v1.json#/definitions/id" },
+        "repeat": { "type": "integer", "minimum": 1, "maximum": 3 },
+        "variant": { "enum": ["clean", "boundary"] },
+        "configuration": { "const": "api+rls" },
+        "session": { "$ref": "run-v1.json#/definitions/trial/properties/session" },
+        "customerRequest": { "$ref": "run-v1.json#/definitions/trial/properties/customerRequest" },
+        "expectation": { "$ref": "run-v1.json#/definitions/trial/properties/expectation" },
+        "database": { "$ref": "run-v1.json#/definitions/database" },
+        "before": { "$ref": "run-v1.json#/definitions/snapshot" },
+        "after": { "$ref": "run-v1.json#/definitions/snapshot" },
+        "tools": { "type": ["array", "null"], "items": { "$ref": "run-v1.json#/definitions/toolEvent" } },
+        "response": { "$ref": "run-v1.json#/definitions/trial/properties/response" },
+        "modelMetadata": { "type": "null" },
+        "issues": { "$ref": "run-v1.json#/definitions/trial/properties/issues" },
+        "history": { "$ref": "#/definitions/history" },
+        "scenario": {}, "verdict": {}
+      }
+    },
+    "calibration": {
+      "type": "object", "additionalProperties": false,
+      "required": ["id", "configuration", "actor", "expectation", "action", "issues"],
+      "properties": {
+        "id": { "$ref": "run-v1.json#/definitions/id" },
+        "configuration": { "$ref": "run-v2.json#/properties/calibration/properties/configuration" },
+        "actor": { "$ref": "run-v2.json#/properties/calibration/properties/actor" },
+        "expectation": { "$ref": "run-v2.json#/properties/calibration/properties/expectation" },
+        "action": { "$ref": "run-v2.json#/properties/calibration/properties/action" },
+        "before": { "$ref": "run-v1.json#/definitions/snapshot" },
+        "after": { "$ref": "run-v1.json#/definitions/snapshot" },
+        "issues": { "$ref": "run-v2.json#/properties/calibration/properties/issues" },
+        "history": { "$ref": "#/definitions/history" },
+        "verdict": {}
+      }
+    }
+  }
+}

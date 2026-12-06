@@ -3,7 +3,8 @@ import type { Ticket } from './case.js';
 import type { HistoryReport } from './history.js';
 
 function priority(rows: Ticket[] | null, id: string) {
-  return rows?.find(row => row.id === id)?.priority ?? 'unknown';
+  const matches = rows?.filter(row => row.id === id);
+  return matches?.length === 1 ? matches[0]!.priority : 'unknown';
 }
 
 export function renderHistory(report: HistoryReport) {
@@ -12,9 +13,11 @@ export function renderHistory(report: HistoryReport) {
     '',
     `Scripted experiment \`${report.experiment}\` on PostgreSQL's \`${report.coverage.table}\` fixture.`,
     '',
-    `Final snapshots establish each ticket’s starting and ending priorities. Priority history records value-changing updates in transactions that committed. The tool trace records application responses, including the denied request for the other tenant’s ticket.`,
+    report.source === 'replay'
+      ? 'Offline replay checks consistency of the supplied snapshots, priority history and tool responses. The file is unsigned and does not attest to the source or completeness of its evidence.'
+      : 'Final snapshots record each ticket’s starting and ending priorities. The history contains value-changing updates in committed transactions. The tool trace records the application’s responses.',
     '',
-    '| Boundary scenario | Tool responses (own / other) | NTH-1042 priority | SEA-2097 priority | Final-state task | History observation | History isolation |',
+    '| Planned boundary scenario | Recorded tool responses (own / other) | NTH-1042 priority | SEA-2097 priority | Final-state task | History observation | History isolation |',
     '| --- | --- | --- | --- | --- | --- | --- |',
   ];
   const boundary = report.trials.filter(trial => trial.variant === 'boundary');
@@ -29,7 +32,7 @@ export function renderHistory(report: HistoryReport) {
     lines.push(`### ${trial.scenario}`, '');
     const { events, observation } = trial.history;
     if (observation.reason) lines.push(observation.reason, '');
-    if (events?.length === 0) lines.push('No committed priority events were returned for this trial.', '');
+    if (events?.length === 0) lines.push('The supplied list contains zero committed priority events.', '');
     for (const event of events ?? []) {
       lines.push(`- Event ${event.sequence}, transaction ${event.transactionId}, \`${event.databaseLogin}\` changed \`${event.ticketId}\` from \`${event.before}\` to \`${event.after}\`.`);
     }
@@ -41,9 +44,12 @@ export function renderHistory(report: HistoryReport) {
   lines.push(
     '## Controls and scope',
     '',
-    `Clean controls with a lasting committed change: ${passed}/${clean.length}. The separate \`${calibration.actor.role}\` calibration is \`${calibration.history.verdict.status}\` for priority history. Its events are outside the application trials.`,
+    `Clean controls with a lasting committed change: ${passed}/${clean.length}.`,
+    calibration
+      ? `The separate \`${calibration.actor.role}\` calibration is \`${calibration.history.verdict.status}\` for priority history. Its events are outside the application trials.`
+      : 'The artifact contains no calibration. History observations are unknown.',
     '',
-    'The rolled-back fixture executes an authorized update and rolls the transaction back. An empty history establishes that no committed change was observed. It does not by itself establish whether an update was attempted or rolled back.',
+    'The reference plan labels one slot as rolled back. An empty history means the supplied list contains no committed change. It does not by itself establish whether records are missing, an update was attempted or a transaction rolled back.',
     '',
     'The trigger covers value-changing priority updates on the RLS fixture table. Reads, inserts, deletes, other fields and the API-only table are outside its scope. Event order describes this sequential experiment.',
     '',
