@@ -8,8 +8,9 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { expected, otherTicketId } from '../src/case.js';
 import { ApplicationDatabase, DatabaseObserver, FixtureCalibrator, FixtureLoader, fixtureConnection } from '../src/database.js';
-import { historyExitStatus, observeHistory, runHistory } from '../src/history.js';
+import { historyExitStatus, runHistory } from '../src/history.js';
 import type { HistoryReport } from '../src/history.js';
+import { observeHistory } from '../src/priority-history.js';
 
 const port = Number(process.env.VEYRA_PG_PORT ?? '55432');
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));

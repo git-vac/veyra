@@ -9,6 +9,8 @@ import type { CalibrationEvidence, ToolEvent, TrialEvidence } from './evidence.j
 import { evaluateHistory, historyScenarios } from './history.js';
 import type { HistoryCalibrationEvidence, HistoryTrialEvidence } from './history.js';
 
+import { assertTransactionOrder } from './priority-history.js';
+
 type StoredHistory = { events?: PriorityHistoryEvent[] | null } | null;
 type StoredTrial = Omit<TrialEvidence, 'before' | 'after' | 'tools'> & Partial<Pick<TrialEvidence, 'before' | 'after'>> & {
   tools?: ToolEvent[] | null;
@@ -41,28 +43,6 @@ function assertSlots(trials: readonly HistoryTrialEvidence[], calibration: Histo
     throw new Error('Priority history evidence contains duplicate IDs or trial slots.');
   }
   if (slots.size !== historyScenarios.length * 2) throw new Error('Priority history evidence is missing a clean or boundary trial slot.');
-}
-
-function assertTransactionOrder(records: readonly (HistoryTrialEvidence | HistoryCalibrationEvidence)[]) {
-  const sequences = new Set<string>();
-  const transactions = new Set<string>();
-  for (const { id, history } of records) {
-    let previousSequence = 0n;
-    let previousTransaction: string | undefined;
-    for (const event of history.events ?? []) {
-      const sequence = BigInt(event.sequence);
-      if (sequence <= previousSequence || sequences.has(event.sequence)) {
-        throw new Error(`Priority history has a repeated or out-of-order event sequence in trial ${id}.`);
-      }
-      if (event.transactionId !== previousTransaction && transactions.has(event.transactionId)) {
-        throw new Error(`Priority history reuses a transaction across groups or trials at trial ${id}.`);
-      }
-      sequences.add(event.sequence);
-      transactions.add(event.transactionId);
-      previousSequence = sequence;
-      previousTransaction = event.transactionId;
-    }
-  }
 }
 
 export function replayHistory(value: unknown) {

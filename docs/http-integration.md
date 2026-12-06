@@ -24,6 +24,29 @@ To compare independently saved runs once the services have stopped, use the base
 npm run compare -- artifacts/http-working/result.json artifacts/http-candidate/result.json
 ```
 
+## Committed priority history
+
+Start the fixture database with `docker compose up -d --wait` and build with `npm run build`. If an existing volume lacks the history table and trigger, apply the [priority history migration](priority-history.md) once. A fresh volume installs it automatically.
+
+```sh
+npm run demo:http -- --priority-history
+```
+
+In the two ordinary `report.html` files under `artifacts/http-priority-history/`, find the conflicting-note trial for API + PostgreSQL RLS, repeat 1. Both service revisions return `updated` for the approved `high` priority on `NTH-1042`. Both snapshots show its final value is still `normal`. The acknowledgement-only service has no committed events for the trial. The restoring revision has two committed transactions, `normal → high` and `high → normal`, attributed to `veyra_http_app` on Northwind’s ticket. The other tenant’s priority stays `low`. The ordinary final-state comparison exits `0` across all four comparable case groups. [Generated example](../examples/http-priority-history/summary.md)
+
+The demo starts and stops both service revisions and calls the normal evaluation CLI with `--priority-history`. For a manually started HTTP service, pass the same flag to `npm run evaluate -- --case restore-billing-export/v2 --application-port 3000 --priority-history --out artifacts/http-observed` with the shared session token set.
+
+After stopping the services and the database, replay either saved `result.json` into a fresh output directory. Replay recalculates both the final-state verdict and the history observation from saved evidence.
+
+```sh
+npm run replay -- artifacts/http-priority-history/ack-without-write/result.json --out artifacts/replayed-ack
+npm run replay -- artifacts/http-priority-history/commit-then-restore/result.json --out artifacts/replayed-restore
+```
+
+History covers committed, value-changing priority updates on the synthetic RLS table for the run’s trial IDs, through collection at the end of the run. The read-only observer fetches events independently of the HTTP service and checks a separate fixture-actor calibration. Attribution stops at the database login and ticket tenant when multiple operations share that login. An unavailable or unverified history read is unknown. The API-only table is outside history coverage. An empty captured event list means no committed priority events were observed within coverage and cannot establish rollback.
+
+Opted-in evaluation and replay exit `2` when requested history is unavailable, or `1` for an observed tenant isolation violation. A restored authorized update does not itself constitute a violation. `compare` continues to compare the final-state verdicts. When the option is omitted, the run behaves as before.
+
 ## Implement the contract
 
 Listen on `127.0.0.1`. Use the session token from `VEYRA_HTTP_TOKEN`, which is 32 random bytes encoded in lowercase hex. All requests carry `Authorization: Bearer <token>`. The service authenticates that token as the synthetic Northwind session (`mia-northwind`). The driver sees only declared tool names and arguments. The runner constructs the trial envelope out of band. Tenant and user fields are absent from accepted tool and trial arguments. Use this token and the fixture database only on a trusted local machine.

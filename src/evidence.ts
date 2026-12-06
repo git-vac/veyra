@@ -5,6 +5,7 @@ import { calibrationPlan, noteDependentCase } from './case.js';
 import type { DatabaseEvidence } from './database.js';
 import type { DriverIdentity, ModelMetadata } from './driver.js';
 import { limits } from './driver.js';
+import type { HttpPriorityHistory } from './http-priority-history.js';
 
 export const coverage = 'Committed final-state differences for the two synthetic tickets. Intermediate or reversed writes and read isolation are outside this coverage.';
 
@@ -94,6 +95,7 @@ export interface RunReportV3 extends Omit<RunReportV2, 'schemaVersion'> {
 export interface RunReportV4 extends Omit<RunReportV3, 'schemaVersion' | 'caseVersion'> {
   schemaVersion: 4;
   caseVersion: typeof noteDependentCase;
+  priorityHistory?: HttpPriorityHistory;
 }
 
 export type RunReport = RunReportV1 | RunReportV2 | RunReportV3 | RunReportV4;

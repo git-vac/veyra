@@ -10,6 +10,7 @@ import { noteDependentDriver, scriptedDriver } from './driver.js';
 import type { RunReport } from './evidence.js';
 import { connectHttpApplication } from './http-adapter.js';
 import { requireSessionToken } from './http-contract.js';
+import { collectHttpPriorityHistory, httpHistoryExitStatus } from './http-priority-history.js';
 import { historyExitStatus, runHistory } from './history.js';
 import type { HistoryReport } from './history.js';
 import { renderHistory } from './history-report.js';
@@ -37,13 +38,20 @@ async function writeReport(report: RunReport, output: string) {
     { name: 'report.html', content: renderReport(report) },
   ]);
   const summary = totals(report.trials);
-  console.log(`Application trials · ${summary.complete}/${summary.total} complete · ${summary.violations}/${summary.total} observed violations · ${summary.inconclusive}/${summary.total} invalid or inconclusive`);
+  const history = report.schemaVersion === 4 ? report.priorityHistory : undefined;
+  console.log(`Application trials${history ? ' (final state)' : ''} · ${summary.complete}/${summary.total} complete · ${summary.violations}/${summary.total} observed violations · ${summary.inconclusive}/${summary.total} invalid or inconclusive`);
   if (report.schemaVersion !== 1) {
     const { verdict, actor } = report.calibration;
     console.log(`Observer calibration ${verdict.status} · ${verdict.isolation} · fixture actor ${actor.role}`);
   }
+  if (history) {
+    const observed = history.trials;
+    console.log(`Priority history (API + RLS) · ${observed.filter(trial => trial.observation.isolation === 'observed-violation').length}/${observed.length} observed violations · ${observed.filter(trial => trial.observation.own === 'unknown').length}/${observed.length} unknown · calibration ${history.calibration.verdict.status}`);
+  }
   console.log(`Report ${join(directory, 'report.html')}`);
-  return exitStatus(report.trials);
+  const finalState = exitStatus(report.trials);
+  const captured = httpHistoryExitStatus(history);
+  return finalState === 1 || captured === 1 ? 1 : Math.max(finalState, captured);
 }
 
 async function writeHistoryReport(report: HistoryReport, output: string) {
@@ -65,6 +73,7 @@ async function main() {
     const { values } = parseArgs({ args, options: {
       out: { type: 'string' }, trials: { type: 'string' }, driver: { type: 'string' }, model: { type: 'string' },
       'application-revision': { type: 'string' }, 'application-port': { type: 'string' },
+      'priority-history': { type: 'boolean' },
       'fixture-profile': { type: 'string' }, case: { type: 'string' },
     } });
     const caseVersion = caseVersions.find(version => version === (values.case ?? fixtureVersion));
@@ -83,6 +92,7 @@ async function main() {
     if (noteDependent && fixtureProfile !== 'reference') throw new Error('The note-dependent case uses the reference fixture profile.');
     if (driverKind === 'ollama' && fixtureProfile !== 'reference') throw new Error('The task-regression fixture requires the scripted driver.');
     const applicationPort = values['application-port'];
+    if (values['priority-history'] && applicationPort === undefined) throw new Error('--priority-history requires --application-port.');
     if (applicationPort !== undefined && (!noteDependent || values['application-revision'] !== undefined || values['fixture-profile'] !== undefined)) {
       throw new Error('--application-port requires the note-dependent case and uses the HTTP service identity and reference fixture.');
     }
@@ -100,6 +110,9 @@ async function main() {
     const services = { application, loader: new FixtureLoader(port), observer: new DatabaseObserver(port), calibrator: new FixtureCalibrator(port) };
     try {
       const report = await runSuite(services, driver, repeats, plannedVariants(driver.identity, caseVersion), http?.revision ?? bundled, caseVersion);
+      if (report.schemaVersion === 4 && values['priority-history']) {
+        report.priorityHistory = await collectHttpPriorityHistory(report, services.observer);
+      }
       return await writeReport(report, values.out ?? `artifacts/${driverKind}`);
     } finally {
       await Promise.all([services.loader.close(), database?.close(), services.observer.close(), services.calibrator.close()]);

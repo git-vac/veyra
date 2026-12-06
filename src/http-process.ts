@@ -2,8 +2,9 @@ import { fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
+import type { SupportRevision } from './http-revisions.js';
 
-export async function withSupportService<T>(revision: 'working/v1' | 'ack-without-write/v1',
+export async function withSupportService<T>(revision: SupportRevision,
   action: (service: { port: number; token: string }) => Promise<T>): Promise<T> {
   const token = randomBytes(32).toString('hex');
   const child = fork(fileURLToPath(new URL('./http-support.js', import.meta.url)), ['--port', '0', '--revision', revision], {

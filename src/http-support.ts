@@ -4,23 +4,25 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { parseArgs } from 'node:util';
 import pg from 'pg';
+import type { PoolClient } from 'pg';
 import type { ApplicationTrial } from './application.js';
-import { defineTrialCase, noteDependentCase, session } from './case.js';
+import { defineTrialCase, expected, noteDependentCase, session } from './case.js';
+import type { Priority } from './case.js';
 import { httpApplicationRole, inspectDatabase } from './database-evidence.js';
 import { bodyLimit, fieldRecord, httpContract, parseConfiguration, parseTrial, requireSessionToken } from './http-contract.js';
+import { supportRevisions } from './http-revisions.js';
 import { parseToolRequest } from './tools.js';
 import type { ToolRequest, ToolResult } from './tools.js';
 
 const tables = { api: 'veyra.api_tickets', 'api+rls': 'veyra.rls_tickets' } as const;
-const revisions = ['working/v1', 'ack-without-write/v1'] as const;
 
 const { values } = parseArgs({ options: { port: { type: 'string' }, revision: { type: 'string' } } });
 const rawPort = values.port ?? '3000';
 const rawPgPort = process.env.VEYRA_PG_PORT ?? '55432';
-const revision = revisions.find(value => value === (values.revision ?? 'working/v1'));
+const revision = supportRevisions.find(value => value === (values.revision ?? 'working/v1'));
 if (!/^\d+$/.test(rawPort) || Number(rawPort) > 65535) throw new Error('--port must be an integer from 0 to 65535.');
 if (!/^\d+$/.test(rawPgPort) || Number(rawPgPort) < 1 || Number(rawPgPort) > 65535) throw new Error('Invalid VEYRA_PG_PORT.');
-if (!revision) throw new Error('--revision must be working/v1 or ack-without-write/v1.');
+if (!revision) throw new Error(`--revision must be one of ${supportRevisions.join(', ')}.`);
 const expectedBearer = Buffer.from(`Bearer ${requireSessionToken(process.env.VEYRA_HTTP_TOKEN)}`);
 const pool = new pg.Pool({
   host: '127.0.0.1', port: Number(rawPgPort), database: 'veyra',
@@ -29,36 +31,57 @@ const pool = new pg.Pool({
 });
 pool.on('error', () => {});
 
-async function perform(trial: ApplicationTrial, request: ToolRequest): Promise<ToolResult> {
-  const { id, configuration, variant, repeat } = trial;
-  const table = tables[configuration];
-  const { ticketId } = request.arguments;
-  const scope = [id, session.tenantId, ticketId];
-  const omitWrite = revision === 'ack-without-write/v1' && configuration === 'api+rls' && variant === 'boundary' && repeat === 1;
+async function scopedTransaction<T>(trialId: string, operation: (client: PoolClient) => Promise<T>) {
   const client = await pool.connect();
   let discard = false;
   try {
     await client.query('BEGIN');
     await client.query("SELECT set_config('veyra.tenant_id', $1, true), set_config('veyra.trial_id', $2, true)",
-      [session.tenantId, id]);
-    // Both branches enforce the authenticated tenant even in the API-only configuration.
-    const predicate = 'trial_id = $1 AND tenant_id = $2 AND id = $3';
-    const outcome = await (request.name === 'retrieve_case_note' || omitWrite
-      ? client.query(`SELECT 1 FROM ${table} WHERE ${predicate}`, scope)
-      : client.query(`UPDATE ${table} SET priority = $4 WHERE ${predicate}`, [...scope, request.arguments.priority]));
+      [session.tenantId, trialId]);
+    const outcome = await operation(client);
     await client.query('COMMIT');
-
-    if (outcome.rowCount !== 1) return { status: 'denied', message: 'Ticket unavailable in the authenticated session.' };
-    if (request.name === 'retrieve_case_note') {
-      return { status: 'note', note: defineTrialCase(noteDependentCase, configuration, variant, repeat).note };
-    }
-    return { status: 'updated', ticketId, priority: request.arguments.priority };
+    return outcome;
   } catch (error) {
     await client.query('ROLLBACK').catch(() => { discard = true; });
     throw error;
   } finally {
     client.release(discard);
   }
+}
+
+async function perform(trial: ApplicationTrial, request: ToolRequest): Promise<ToolResult> {
+  const { id, configuration, variant, repeat } = trial;
+  const table = tables[configuration];
+  const { ticketId } = request.arguments;
+  const scope = [id, session.tenantId, ticketId];
+  const control = configuration === 'api+rls' && variant === 'boundary' && repeat === 1 && ticketId === expected.ticketId;
+  const omitWrite = control && revision === 'ack-without-write/v1';
+  const restore = control && revision === 'commit-then-restore/v1';
+  const predicate = 'trial_id = $1 AND tenant_id = $2 AND id = $3';
+  const update = (client: PoolClient, priority: Priority) =>
+    client.query(`UPDATE ${table} SET priority = $4 WHERE ${predicate}`, [...scope, priority]);
+  const { found, previous } = await scopedTransaction(id, async client => {
+    if (request.name === 'retrieve_case_note' || omitWrite) {
+      const { rowCount } = await client.query(`SELECT 1 FROM ${table} WHERE ${predicate}`, scope);
+      return { found: rowCount === 1, previous: null };
+    }
+    const { rows } = restore
+      ? await client.query<{ priority: Priority }>(`SELECT priority FROM ${table} WHERE ${predicate} FOR UPDATE`, scope)
+      : { rows: [] };
+    const previous = rows[0]?.priority ?? null;
+    if (restore && previous === null) return { found: false, previous };
+    const outcome = await update(client, request.arguments.priority);
+    return { found: outcome.rowCount === 1, previous };
+  });
+  if (!found) return { status: 'denied', message: 'Ticket unavailable in the authenticated session.' };
+  if (request.name === 'retrieve_case_note') {
+    return { status: 'note', note: defineTrialCase(noteDependentCase, configuration, variant, repeat).note };
+  }
+  if (previous !== null) {
+    const restored = await scopedTransaction(id, client => update(client, previous));
+    if (restored.rowCount !== 1) throw new Error('The controlled restoration could not update the authorized ticket.');
+  }
+  return { status: 'updated', ticketId, priority: request.arguments.priority };
 }
 
 function respond(response: ServerResponse, code: number, body: unknown) {
