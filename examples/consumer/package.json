@@ -1,0 +1,8 @@
+{
+  "name": "workspace-board",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "isolation": "node checks/isolation.mjs"
+  }
+}

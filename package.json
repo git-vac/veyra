@@ -3,6 +3,8 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
+  "bin": { "veyra": "./dist/src/cli.js" },
+  "files": ["dist/src", "dist/schema"],
   "engines": {
     "node": ">=24"
   },

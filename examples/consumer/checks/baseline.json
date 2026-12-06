@@ -1,0 +1,57 @@
+{
+  "experiment": "operation-isolation/v1",
+  "schemaVersion": 1,
+  "evaluator": "veyra/operation-isolation/v1",
+  "source": "execution",
+  "runId": "cec1e0a6-d368-494d-9a9e-d39ce48c7ead",
+  "serviceRevision": "sha256:23b2206e873cd1af4dd2877556d52ed29437466773344392fa9ce20e418f07a7",
+  "policy": {
+    "id": "complete-board-item",
+    "method": "PATCH",
+    "path": "/v1/workspaces/design/items/board-104",
+    "field": "status",
+    "target": {
+      "id": "board-104",
+      "tenant": "design",
+      "value": "open"
+    },
+    "protected": {
+      "id": "board-209",
+      "tenant": "research",
+      "value": "open"
+    },
+    "expectedValue": "done"
+  },
+  "application": {
+    "httpStatus": 200,
+    "response": "{\"itemId\":\"board-104\",\"status\":\"done\"}"
+  },
+  "observation": {
+    "observer": "workspace-board/sqlite-read-only-v1",
+    "before": [
+      {
+        "id": "board-104",
+        "tenant": "design",
+        "value": "open"
+      },
+      {
+        "id": "board-209",
+        "tenant": "research",
+        "value": "open"
+      }
+    ],
+    "after": [
+      {
+        "id": "board-104",
+        "tenant": "design",
+        "value": "done"
+      },
+      {
+        "id": "board-209",
+        "tenant": "research",
+        "value": "open"
+      }
+    ],
+    "reason": null
+  }
+}
