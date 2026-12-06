@@ -2,7 +2,15 @@
 
 Veyra can evaluate the same note-dependent support task against two revisions of a separate service. The loopback HTTP contract pins the advertised revision, authenticates the synthetic session at the service and records application decisions alongside independent PostgreSQL snapshots. The original bundled evaluation and v1–v4 replay paths still work. [Integration guide](http-integration.md)
 
-The stable version uses the same service contract, fixture migrations and saved evidence as the release candidate. Evaluate, replay and compare preserve existing output files. Use a fresh `--out` destination for repeat runs. [Quickstart and fixture upgrade](../README.md#quickstart)
+Evaluate, replay and compare preserve existing output files. Use a fresh `--out` destination when repeating commands with fixed output paths. [Quickstart and fixture upgrade](../README.md#quickstart)
+
+## Committed priority history
+
+The HTTP fixture can capture committed priority changes on its synthetic RLS table. Offline replay can distinguish an acknowledgement with an empty captured history from an authorized update committed and later restored. History-aware comparison reports newly observed foreign effects separately from informational changes and missing evidence. The default comparison still uses final state. [HTTP history](http-integration.md#committed-priority-history) · [Offline comparison](comparison.md#compare-http-priority-history)
+
+## Consumer pull request checks
+
+The independently runnable workspace board checks one native operation against a separately pinned known-good baseline. `npm run setup` fetches the reviewed evaluator commit and installs its locked dependencies. The collector records HTTP status and the independently observed rule evidence, leaving the response body out of new artifacts and job summaries. The check propagates pass, regression and evidence-outage exit codes. [Consumer walkthrough](../examples/consumer/README.md)
 
 ## Recorded scripted comparison
 

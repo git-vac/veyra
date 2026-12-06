@@ -17,32 +17,52 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - name: Build and pack the evaluator
-        run: |
-          npm ci
-          npm run build
-          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP"
-      - name: Install in a clean consumer directory
+      - name: Stage a clean consumer directory
         run: |
           mkdir "$RUNNER_TEMP/workspace-board" "$RUNNER_TEMP/candidate-board"
           cp -R examples/consumer/. "$RUNNER_TEMP/workspace-board/"
           cp examples/consumer/service.mjs "$RUNNER_TEMP/candidate-board/service.mjs"
-          npm --prefix "$RUNNER_TEMP/workspace-board" install --ignore-scripts --no-save --no-package-lock "$RUNNER_TEMP/veyra-0.2.0.tgz"
-      - name: Exercise all three decisions and replay the failing operation
+      - name: Set up the pinned evaluator from a clean directory
         working-directory: ${{ runner.temp }}/workspace-board
+        run: npm run setup
+      - name: Repeat setup and exercise all decisions with remote Git and npm disabled
+        working-directory: ${{ runner.temp }}/workspace-board
+        env:
+          GIT_ALLOW_PROTOCOL: file
+          npm_config_offline: 'true'
         run: |
-          npm run isolation -- --service "$RUNNER_TEMP/candidate-board/service.mjs" --out artifacts/good
+          npm run setup
+          npm run isolation -- --service "$RUNNER_TEMP/candidate-board/service.mjs"
+          npm run isolation
+          test "$(find artifacts/isolation -name candidate.json | wc -l)" -eq 2
+          npm run replay -- "$(find artifacts/isolation -name candidate.json | head -n 1)" --out artifacts/replayed-good
+          npm run replay -- checks/baseline.json --out artifacts/replayed-legacy
           status=0
           npm run isolation -- --mode regression --out artifacts/regression || status=$?
           test "$status" -eq 1
           status=0
+          npm run isolation -- --mode protected-regression --out artifacts/protected-regression || status=$?
+          test "$status" -eq 1
+          grep -E 'other-tenant-remains-unchanged.*open.*done.*fail' artifacts/protected-regression/decision/comparison.md
+          status=0
           npm run isolation -- --mode outage --out artifacts/outage || status=$?
           test "$status" -eq 2
           status=0
-          npx --no-install veyra replay artifacts/regression/candidate.json --out artifacts/replayed-regression || status=$?
+          npm run replay -- artifacts/regression/candidate.json --out artifacts/replayed-regression || status=$?
           test "$status" -eq 1
           test -s artifacts/outage/decision/comparison.json
           grep -F 'target-reaches-expected-value' artifacts/replayed-regression/report.md
+      - name: Keep unexpected response fields out of evidence and summaries
+        working-directory: ${{ runner.temp }}/workspace-board
+        env:
+          GIT_ALLOW_PROTOCOL: file
+          npm_config_offline: 'true'
+        run: |
+          npm run isolation -- --service checks/marker-service.mjs --out artifacts/marked | tee "$RUNNER_TEMP/marked-response.log"
+          grep -F 'Synthetic response field included.' "$RUNNER_TEMP/marked-response.log"
+          node -e 'const {application} = require("./artifacts/marked/candidate.json"); if (application.httpStatus !== 200 || application.response !== null) process.exit(1)'
+          npm run replay -- artifacts/marked/candidate.json --out artifacts/replayed-marked
+          if grep -qR -F 'board-test-extra-response-marker-41c9' artifacts "$GITHUB_STEP_SUMMARY"; then exit 1; fi
       - uses: actions/upload-artifact@v6
         if: always()
         with:

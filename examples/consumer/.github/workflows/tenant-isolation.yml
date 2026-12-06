@@ -21,9 +21,9 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - name: Install pinned evaluator from the reviewed checkout
+      - name: Set up the pinned evaluator
         working-directory: trusted-board
-        run: npm install --ignore-scripts --no-save --no-package-lock ./tools/veyra.tgz
+        run: npm run setup
       - name: Evaluate the candidate service
         working-directory: trusted-board
         run: npm run isolation -- --service "$GITHUB_WORKSPACE/candidate-board/service.mjs"
