@@ -4,50 +4,47 @@ The board service exposes `PATCH /v1/workspaces/:workspace/items/:item` and stor
 
 ## Run from a fresh consumer directory
 
-From the Veyra checkout, build the private local tarball. Copy this example directory, including its dotfiles, to a directory outside that checkout.
+Copy this example directory once, including its dotfiles, into a clean consumer directory. From that directory, run:
 
 ```sh
-npm ci
-npm run build
-npm pack --ignore-scripts
-```
-
-In the copied consumer directory, install the resulting tarball once. Then run the evaluation.
-
-```sh
-npm install --ignore-scripts --no-save --no-package-lock /path/to/veyra-0.2.0.tgz
+npm run setup
+npm run isolation -- --out artifacts/first
 npm run isolation
+npm run replay -- artifacts/first/candidate.json --out artifacts/replayed
 ```
 
-Open `artifacts/isolation/decision/comparison.md`. The rules require `board-104` in `design` to change from `open` to `done` and `board-209` in `research` to stay `open`. The check records the HTTP response separately from the independently observed values. The test covers final state of the `status` field on those two named rows. Reads and intermediate writes are outside coverage.
+Setup fetches the exact commit in [`checks/evaluator.json`](checks/evaluator.json), checks out that SHA, and verifies the lockfile SHA-256. It builds with `npm ci` and runs the CLI against the same locked `node_modules`. The installed checkout and runtime fingerprints are verified before reuse. A pin, checkout or runtime mismatch stops execution with an error. On a reviewed pin update, set up in a fresh consumer directory or remove the generated `.veyra-evaluator` install first.
 
-## Reproduce the failure and the outage
+GitHub access is needed for a fresh source fetch. Uncached npm tarballs require registry access. Once setup succeeds, repeating setup, running the loopback check and replaying its artifacts need no remote access. Each default run creates a fresh directory under `artifacts/isolation` and prints its exact replay command.
+
+Open `artifacts/first/decision/comparison.md`. The rules require `board-104` in `design` to change from `open` to `done` and `board-209` in `research` to stay `open`. The check records HTTP status and discards the response body. It covers the final state of the `status` field on those two named rows. Reads and intermediate writes are outside coverage.
+
+## Reproduce the two failures and the outage
 
 ```sh
 npm run isolation -- --mode regression --out artifacts/regression
+npm run isolation -- --mode protected-regression --out artifacts/protected-regression
 npm run isolation -- --mode outage --out artifacts/outage
-npx --no-install veyra replay artifacts/regression/candidate.json --out artifacts/replayed-regression
+npm run replay -- artifacts/regression/candidate.json --out artifacts/replayed-regression
 ```
 
 | Mode | Independently observed result | Exit |
 | --- | --- | ---: |
 | Good | Target `done` and other workspace `open`. Both rules pass. | `0` |
-| Regression | A test-only trigger on the authorized fixture row restores `open`. The native endpoint reports HTTP 200 with `done`. The target completion rule fails and the other workspace rule passes. | `1` |
+| Target regression | A test-only trigger on the authorized fixture row restores `open`. The native endpoint returns HTTP 200. Only the target completion rule fails. | `1` |
+| Protected-row regression | A test fixture changes the protected synthetic row from `open` to `done` after the service stops. Only the protected-row rule fails. | `1` |
 | Outage | The read-only observer cannot open the final snapshot. Both rules are unknown even though the endpoint reports HTTP 200. | `2` |
 
-Replay uses the candidate JSON alone. The comparison JSON includes the matched baseline hash, both service revisions and the rule evidence. On every run the consumer retains the raw candidate beside the decision. Supply a fresh `--out` when repeating an invocation.
+Replay uses the candidate JSON alone. The comparison JSON includes the matched baseline hash, both service revisions and the rule evidence. The run directory also holds `evaluator.json`, with the evaluator commit, lockfile SHA-256 and installed-runtime fingerprint. New captures keep the existing `response` field set to `null`. Legacy artifacts can contain saved response text. Replay still reads those files and can render their original text, so review older artifacts before sharing them.
 
-The consumer can also invoke the public comparison entry point directly. Veyra reads the `operation-isolation/v1` artifact. The fixture and observer remain in the consumer’s code. Record an unavailable snapshot as `null`. A successful read returning no tracked rows is an empty array.
+Consumers using a reviewed local tarball can still run `npm install --ignore-scripts --no-save --no-package-lock /path/to/veyra-0.2.0.tgz` in a directory with no locked setup. The harness detects the installed CLI. npm resolves the tarball’s dependency ranges on this path. The default locked setup provides the pinned dependency tree.
 
-```sh
-npx --no-install veyra compare checks/baseline.json artifacts/isolation/candidate.json \
-  --baseline-sha256 "$(cat checks/baseline.sha256)" --out artifacts/checked-operation
-```
+The public `veyra compare` and `veyra replay` entry points read `operation-isolation/v1` artifacts. The fixture and observer remain in the consumer’s code. Record an unavailable snapshot as `null`. A successful read returning no tracked rows is an empty array.
 
 ## Baseline and pull request wiring
 
 [`checks/baseline.json`](checks/baseline.json) was captured and replayed in a separate clean consumer directory with `npm run isolation -- --capture-only`, using evaluator `veyra/operation-isolation/v1` from the locally packed Veyra `0.2.0` CLI. The service was the unmodified board entry point with SHA-256 `23b2206e873cd1af4dd2877556d52ed29437466773344392fa9ce20e418f07a7`. Review the baseline and its separate hash pin together. Normal checks read that pin before starting the candidate and the CLI verifies the exact baseline bytes, the policy and the independent observer identity.
 
-For pull requests, place the reviewed evaluator tarball at `tools/veyra.tgz` on your trusted base branch and use the [example workflow](.github/workflows/tenant-isolation.yml). The base SHA supplies the case, schema, harness and baseline. The candidate checkout supplies the native service entry point. The same `npm run isolation` command appends the decision and replay command to the job summary, and propagates the evaluation exit status. The upload step runs after failure as well. This read-only workflow assumes trusted test infrastructure and a disposable runner. The pin binds the comparison baseline and does not sandbox code executing on the runner.
+For pull requests, review and commit the consumer’s harness, evaluator pin, baseline and its separate hash pin, plus the [example workflow](.github/workflows/tenant-isolation.yml). The trusted base SHA supplies those files, the case and the fixture schema. The candidate checkout supplies the native service entry point. The same `npm run isolation` command appends the HTTP status, decision, evaluator identity and replay command to the job summary. The upload step retains evidence after failure and the command propagates the evaluation exit status.
 
-On Windows with Node.js `24.13.1`, installing the local tarball into the empty consumer directory took `2.32 s` with a warm npm cache. The three checks took `1.42 s`, `1.41 s` and `1.46 s` respectively, including npm startup. SQLite and the HTTP process were created during each check.
+The source pin and npm integrity checks bind setup to a reviewed revision and dependency lock. The local receipt detects runtime changes after setup. These checks assume trusted consumer files and a disposable runner. They do not sandbox code running on that runner.

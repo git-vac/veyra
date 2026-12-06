@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "isolation": "node checks/isolation.mjs"
+    "setup": "node checks/setup-evaluator.mjs",
+    "isolation": "node checks/isolation.mjs",
+    "replay": "node checks/replay.mjs"
   }
 }
